@@ -124,7 +124,6 @@ func runUp(cmd *cobra.Command, args []string) error {
 	tracker := health.NewTracker()
 	dnsServer := dns.NewServer(cfg.DNS, engine)
 	proxyServer := proxy.NewServer(cfg.Proxy, engine, tracker)
-	ipcDaemon := daemon.NewServer(engine, tracker, cancel, configPath)
 
 	// Register the static routes' incarnations before binds and workers
 	// start, so health observations are recorded against them from the
@@ -161,6 +160,15 @@ func runUp(cmd *cobra.Command, args []string) error {
 		_ = dnsConn.Close()
 		return fmt.Errorf("fatal proxy bind error: %w", err)
 	}
+
+	// The IPC daemon is created only after the DNS and proxy binds succeed so
+	// /status can report the actual listener addresses, not config assumptions.
+	ipcDaemon := daemon.NewServer(engine, tracker, cancel, configPath, daemon.RuntimeInfo{
+		ProxyAddr:           proxyAddr,
+		DNSAddr:             dnsAddr,
+		ConfiguredProxyPort: cfg.Proxy.Port,
+		ProxyFallbackReason: classifyBindFailure(proxyServer.BindError()),
+	})
 	ipcListener, err := ipcDaemon.Listen(ctx)
 	if err != nil {
 		_ = dnsConn.Close()

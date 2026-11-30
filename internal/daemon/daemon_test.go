@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -144,6 +145,63 @@ func TestHandleRoutesUnknownHealth(t *testing.T) {
 	}
 	if len(routes) != 1 || routes[0].Status != "unknown" {
 		t.Fatalf("unchecked route must report unknown, got %+v", routes)
+	}
+}
+
+func TestHandleStatusIncludesRuntimeInfo(t *testing.T) {
+	e := newEngine(t, "app.localhost", 8080)
+	s := &Server{
+		engine:     e,
+		tracker:    health.NewTracker(),
+		configPath: "/tmp/devtether.yaml",
+		startTime:  time.Now(),
+		runtimeInfo: RuntimeInfo{
+			ProxyAddr:           "127.0.0.1:8080",
+			DNSAddr:             "127.0.0.1:5335",
+			ConfiguredProxyPort: 80,
+			ProxyFallbackReason: "occupied",
+		},
+	}
+	rec := httptest.NewRecorder()
+	s.handleStatus(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", rec.Code)
+	}
+	var status StatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if status.ConfigPath != s.configPath || status.ProxyAddr != "127.0.0.1:8080" || status.DNSAddr != "127.0.0.1:5335" {
+		t.Fatalf("unexpected status identity/listeners: %+v", status)
+	}
+	if status.ConfiguredProxyPort != 80 || status.ProxyFallbackReason != "occupied" {
+		t.Fatalf("unexpected fallback metadata: %+v", status)
+	}
+}
+
+func TestHandleStatusOmitsEmptyRuntimeInfo(t *testing.T) {
+	s := &Server{engine: router.NewEngine(), tracker: health.NewTracker(), startTime: time.Now()}
+	rec := httptest.NewRecorder()
+	s.handleStatus(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", nil))
+	var raw map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&raw); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	for _, key := range []string{"proxy_addr", "dns_addr", "configured_proxy_port", "proxy_fallback_reason"} {
+		if _, ok := raw[key]; ok {
+			t.Fatalf("empty runtime metadata leaked into status JSON: %s in %v", key, raw)
+		}
+	}
+}
+
+func TestNewServerReportsAbsoluteConfigPath(t *testing.T) {
+	want, err := filepath.Abs("devtether.yaml")
+	if err != nil {
+		t.Fatalf("filepath.Abs: %v", err)
+	}
+	s := NewServer(router.NewEngine(), health.NewTracker(), func() {}, "devtether.yaml", RuntimeInfo{})
+	if s.configPath != want {
+		t.Fatalf("configPath = %q, want absolute %q", s.configPath, want)
 	}
 }
 

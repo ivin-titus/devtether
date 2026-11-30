@@ -395,3 +395,63 @@ Each lands as minimal diffs with focused `go test -race` on touched packages;
 `bash scripts/test.sh` at the end. Workflow per slice: owner approval →
 implement → independent verification → next slice. Final `make test` + owner
 gate before any completion claim.
+
+## 8. Runtime listener visibility and daemon-aware diagnostics (approved 2026-11-30)
+
+Scope: report actual bound proxy/DNS listeners, configured proxy port, proxy
+fallback reason, and absolute loaded config path through `/status`; render them
+in `devtether status`; make `devtether doctor` daemon-aware. Excluded: DNS
+loopback validation changes, proxy self-target prevention, actual proxy
+fallback behavior changes, log rotation/retention, filesystem security
+refactors, D-1 socket-loss recovery, forwarded-header/proxy logging changes,
+new config fields or dependencies, background monitoring/polling, IPC API
+refactoring, Engine 2–4 work.
+
+Design:
+
+1. `internal/daemon/daemon.go` — add immutable `RuntimeInfo` (bound proxy/DNS
+   addresses, configured proxy port, fallback reason) carried by `Server` via
+   `NewServer`; normalize `configPath` with `filepath.Abs`; extend
+   `StatusResponse`/`handleStatus` with additive `omitempty` fields. `up.go`
+   constructs the daemon after the DNS/proxy binds and before
+   `ipcDaemon.Listen`, so the metadata exists before IPC serves.
+2. `internal/cli/status.go` — render `Proxy`, `DNS`, and `Fallback` rows;
+   `unknown` for absent metadata; reuse `proxyFallbackNotice` so no-fallback
+   output stays unchanged.
+3. `internal/cli/doctor.go` — probe `/status` once. Running daemon: skip bind
+   probes, report actual listeners, compare selected config path to the
+   daemon's loaded config path, use `GET /routes` for the live route table, and
+   prove embedded DNS by sending a bounded A-record query for a live
+   `.localhost` route to the bound DNS address with the existing
+   `github.com/miekg/dns` client and validating the loopback answer; report
+   system resolver resolution separately as its own diagnostic. Stopped daemon:
+   keep config validation and pre-start checks; proxy
+   availability follows the configured→fallback policy; DNS resolution without
+   a daemon is a warning limitation. IPC absence requires `daemon.DaemonRunning()`
+   confirmation; permission/unsafe-directory/unexpected IPC errors stay
+   distinct.
+4. Tests — daemon status fields (configured success, fallback metadata, absent
+   metadata, absolute config path), status rendering, and doctor running /
+   stopped / custom-port / fallback / DNS / config-mismatch / IPC-failure
+   classification.
+
+Implementation result (2026-11-30): implemented as uncommitted `feature/devin`
+working-tree changes exactly along these lines; `proxy.FallbackPort` was
+exported so stopped-daemon doctor mirrors the existing fallback target without
+changing fallback behavior. Verification evidence and owner checks are recorded
+in `audit_report.md` §1u. Owner review then required one focused correction:
+embedded DNS proof uses a direct `miekg/dns` A-record query instead of a
+`net.Resolver` dialer, system DNS resolution is a separate diagnostic, and
+live-route retrieval/unexpected IPC failures are fatal while permission
+remains a warning. Correction evidence is recorded in `audit_report.md` §1v.
+No commit/push/PR at the time of §1u; the later authorized commit/push is
+recorded in §1v.
+
+Owner functional verification passed 2026-11-30 for the integrated diagnostics.
+A focused CLI UX polish pass then clarified DNS representative-route wording,
+simplified `Embedded DNS`/`System DNS` messages, made Linux setcap guidance
+optional and context-aware for stopped privileged binds, improved
+config-mismatch readability, and aligned doctor check labels. The polish changed
+presentation only; diagnostic mechanisms, security boundaries, exit semantics,
+and runtime metadata architecture are unchanged. Polish evidence is recorded in
+`audit_report.md` §1w.

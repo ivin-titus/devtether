@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -73,31 +74,49 @@ func SocketPath() (string, error) {
 
 // Server runs an HTTP API over a Unix domain socket for IPC communication.
 type Server struct {
-	engine     *router.Engine
-	tracker    *health.Tracker
-	httpServer *http.Server
-	socketPath string
-	configPath string
-	startTime  time.Time
-	cancelFunc context.CancelFunc
-	lockFile   *os.File
-	nonce      string
+	engine      *router.Engine
+	tracker     *health.Tracker
+	httpServer  *http.Server
+	socketPath  string
+	configPath  string
+	runtimeInfo RuntimeInfo
+	startTime   time.Time
+	cancelFunc  context.CancelFunc
+	lockFile    *os.File
+	nonce       string
 	// probe performs the initial health probe for a newly added route.
 	// Nil means health.Probe; tests inject a controlled probe to order
 	// concurrent observations deterministically (mirrors checkAll's seam).
 	probe func(context.Context, string) health.Observation
 }
 
+// RuntimeInfo carries immutable listener and startup metadata captured from
+// successful binds. It is reported by /status so clients can distinguish the
+// configured port from the address actually bound.
+type RuntimeInfo struct {
+	ProxyAddr           string
+	DNSAddr             string
+	ConfiguredProxyPort int
+	ProxyFallbackReason string
+}
+
 // NewServer initializes the IPC daemon. configPath is the config file the
-// daemon loaded; it is reported by /status so a client can identify which
-// project instance it is talking to. tracker holds the route health
-// observations shared by the startup check, proxy traffic, and diagnostics.
-func NewServer(engine *router.Engine, tracker *health.Tracker, cancel context.CancelFunc, configPath string) *Server {
+// daemon loaded; it is reported absolute by /status so a client can identify
+// which project instance it is talking to. runtime describes the listeners
+// bound before IPC starts. tracker holds the route health observations shared
+// by the startup check, proxy traffic, and diagnostics.
+func NewServer(engine *router.Engine, tracker *health.Tracker, cancel context.CancelFunc, configPath string, runtimeInfo RuntimeInfo) *Server {
+	if configPath != "" {
+		if abs, err := filepath.Abs(configPath); err == nil {
+			configPath = abs
+		}
+	}
 	return &Server{
-		engine:     engine,
-		tracker:    tracker,
-		cancelFunc: cancel,
-		configPath: configPath,
+		engine:      engine,
+		tracker:     tracker,
+		cancelFunc:  cancel,
+		configPath:  configPath,
+		runtimeInfo: runtimeInfo,
 	}
 }
 
@@ -379,18 +398,23 @@ func (s *Server) handleRoutesCheck(w http.ResponseWriter, r *http.Request) {
 
 // StatusResponse is the JSON representation of daemon status.
 type StatusResponse struct {
-	PID        int    `json:"pid"`
-	Uptime     string `json:"uptime"`
-	Routes     int    `json:"routes"`
-	MemAlloc   uint64 `json:"mem_alloc"`
-	ConfigPath string `json:"config_path"`
+	PID                 int    `json:"pid"`
+	Uptime              string `json:"uptime"`
+	Routes              int    `json:"routes"`
+	MemAlloc            uint64 `json:"mem_alloc"`
+	ConfigPath          string `json:"config_path"`
+	ProxyAddr           string `json:"proxy_addr,omitempty"`
+	DNSAddr             string `json:"dns_addr,omitempty"`
+	ConfiguredProxyPort int    `json:"configured_proxy_port,omitempty"`
+	ProxyFallbackReason string `json:"proxy_fallback_reason,omitempty"`
 }
 
 // handleStatus serves the GET /status endpoint.
 // It returns a JSON object containing the daemon's process ID (pid),
 // the duration it has been running (uptime), the number of active
 // proxy rules (routes), the current heap allocation in bytes (mem_alloc),
-// and the config file it loaded (config_path).
+// the absolute config file it loaded (config_path), and the bound listener
+// metadata captured at startup when available.
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -401,11 +425,15 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	runtime.ReadMemStats(&m)
 
 	resp := StatusResponse{
-		PID:        os.Getpid(),
-		Uptime:     time.Since(s.startTime).Truncate(time.Second).String(),
-		Routes:     len(s.engine.GetAllRoutes()),
-		MemAlloc:   m.Alloc,
-		ConfigPath: s.configPath,
+		PID:                 os.Getpid(),
+		Uptime:              time.Since(s.startTime).Truncate(time.Second).String(),
+		Routes:              len(s.engine.GetAllRoutes()),
+		MemAlloc:            m.Alloc,
+		ConfigPath:          s.configPath,
+		ProxyAddr:           s.runtimeInfo.ProxyAddr,
+		DNSAddr:             s.runtimeInfo.DNSAddr,
+		ConfiguredProxyPort: s.runtimeInfo.ConfiguredProxyPort,
+		ProxyFallbackReason: s.runtimeInfo.ProxyFallbackReason,
 	}
 
 	w.Header().Set("Content-Type", "application/json")

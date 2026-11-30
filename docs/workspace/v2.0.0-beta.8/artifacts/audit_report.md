@@ -1412,3 +1412,244 @@ item is resolved by this batch. Beta.8 remains open.
 | B8-1 | Low | `scripts/test.sh` | Committed mode 100644; `make test` cannot exec it. Local runs use `bash scripts/test.sh`; CI unaffected (calls `go test` directly). One-line `chmod +x` fix — tracked in tracker as separate hygiene item. | Resolved — tracked mode is now 100755 (commit `73a14d6`); `make test` executes the script directly; independent full-branch audit recorded 8 passed / 0 skipped (see §1q) |
 | B8-2 | Medium | `internal/config/config.go` `validateRoutes` | Case-variant duplicate route domains passed `LoadConfig` but failed daemon startup with `ErrRouteExists` | Fixed and pushed at `20ef459` — normalized-duplicate guard via `netutil.NormalizeHost` + regression tests; see §1c |
 | B8-3 | Low | `internal/router/router_test.go` | Missing direct test for create→remove→recreate→stale-incarnation removal survival | Fixed and pushed at `20ef459` — `TestEngine_StaleIncarnationCannotRemoveReplacement`; see §1c |
+
+## §1t Pre-mortem — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
+
+Focused design review for the owner-approved batch, against ADR-003/ADR-007,
+`docs/architecture.md`, engineering standards, and the current source tree
+(`internal/daemon`, `internal/cli/{up,status,doctor}.go`, `internal/proxy`,
+`internal/dns`, `internal/daemon/{lifecycle,securepath}.go`). No isolated
+review subagent was spawned for this batch; this is the recorded focused
+pre-mortem required before implementation.
+
+### Verdict: **Sound to implement with the conditions below**
+
+The batch is additive diagnostics/observability work: it reuses the existing
+bind results, fallback classifier, IPC status endpoint, flock lifecycle probe,
+and secure runtime-directory resolution. It does not change DNS semantics,
+proxy fallback behavior, IPC authentication, lifecycle ownership, or config
+schema.
+
+### Findings and required handling
+
+- **PM-1 (medium): listener metadata timing.** `/status` must not report YAML
+  assumptions or empty fields for a successfully started daemon. The daemon
+  server must receive immutable runtime info captured from the successful DNS
+  and proxy binds, and it must be constructed before `ipcDaemon.Listen` so the
+  data is present before IPC serves. Condition: pass `RuntimeInfo` through
+  `NewServer`; do not add mutable post-start setters.
+- **PM-2 (medium): config-path absolutization.** `status.ConfigPath` becomes
+  absolute for identification only. Normalize once in `daemon.NewServer` with
+  `filepath.Abs`; do not change `config.LoadConfig`, `resolveLogDir`, or any
+  relative-path semantics. Verified `daemonize()` re-execs `up --config
+  <same path>` without `chdir`, so the child resolves the same file.
+- **PM-3 (high if missed): doctor must not probe ports held by the running
+  daemon.** A raw bind probe against the daemon's proxy/DNS ports would
+  report EADDRINUSE as if another process held them. Condition: when `/status`
+  succeeds, skip bind probes and report the daemon's actual listener metadata.
+- **PM-4 (medium): IPC failure classification.** `ECONNREFUSED`/`ENOENT` can
+  mean stopped daemon, stale socket, unsafe runtime directory, or D-1
+  socket-loss with a live flock. Condition: treat refused/missing socket as
+  stopped only when `daemon.DaemonRunning()` finds no lock; keep permission,
+  unsafe-directory, unresponsive-endpoint, and unexpected response/transport
+  errors distinct; add no second process-discovery mechanism and no D-1
+  recovery.
+- **PM-5 (medium): project/config mismatch.** `doctor --config other.yaml`
+  must not mix the selected project's routes/config with another daemon's
+  listeners. Condition: compare absolute selected config path to
+  `status.ConfigPath`; on mismatch, warn explicitly and use the daemon's live
+  route table (`GET /routes`) for runtime DNS diagnostics.
+- **PM-6 (low): DNS proof semantics.** Modern OSes may resolve `*.localhost`
+  natively, so system resolution is not proof the embedded DNS answered. When
+  the daemon runs, query the bound DNS address through a `net.Resolver` dialer
+  for a registered route. When stopped, report DNS resolution as a warning
+  limitation rather than a fatal check.
+- **PM-7 (low): stopped-daemon proxy availability must mirror fallback policy.**
+  Proxy fallback is only for permission/address-in-use and only to the fixed
+  fallback port. Doctor must not call every bind error "will fall back"; it
+  should check the configured port, then the fallback port when the failure is
+  recoverable, and treat non-recoverable configured-bind errors as fatal.
+
+### Verified clean / out of scope
+
+- IPC change is additive (`omitempty` fields); existing `/status` consumers
+  keep working. No nonce/auth, socket permission, or route mutation changes.
+- No new dependencies, no polling/background monitoring, no IPC API refactor.
+- DNS/proxy lifecycle ownership and fail-fast bind behavior are unchanged.
+- All network checks remain bounded (existing IPC client timeouts plus explicit
+  DNS/proxy probe timeouts).
+
+## §1u Implementation + verification — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
+
+Implemented the owner-approved batch on `feature/devin` as uncommitted working-tree
+changes. No commit/push/PR/branch-pointer change was made.
+
+### What changed
+
+- `internal/daemon/daemon.go`: added immutable `RuntimeInfo` and `NewServer`
+  parameter; `configPath` is normalized once with `filepath.Abs`; `StatusResponse`
+  gained additive `omitempty` fields `proxy_addr`, `dns_addr`,
+  `configured_proxy_port`, `proxy_fallback_reason`.
+- `internal/cli/up.go`: the IPC daemon is constructed only after DNS and proxy
+  binds succeed and before `ipcDaemon.Listen`, carrying the actual `proxyAddr`,
+  `dnsAddr`, `cfg.Proxy.Port`, and `classifyBindFailure(proxyServer.BindError())`.
+- `internal/cli/status.go`: renders `Proxy`, `DNS`, and conditional `Fallback`
+  rows; absent listener metadata renders `unknown`; no-fallback output is
+  unchanged.
+- `internal/cli/doctor.go`: probes `/status` once. Running daemon → reports
+  actual listeners, compares absolute selected config path to `status.ConfigPath`,
+  uses `GET /routes` for the live route table, and proves embedded DNS by
+  querying `status.DNSAddr` through a `net.Resolver` UDP dialer. Stopped daemon →
+  keeps config validation, checks configured proxy port then the fixed fallback
+  only for recoverable bind failures, checks DNS bind availability, and warns
+  that embedded DNS cannot be verified without a running daemon. IPC
+  refused/missing socket is treated as stopped only after `daemon.DaemonRunning()`
+  finds no lock; permission/unsafe/unexpected IPC failures stay distinct.
+- `internal/proxy/server.go`: exported `FallbackPort = 8080` so doctor mirrors
+  the existing fallback target without changing fallback behavior.
+- Tests: `internal/daemon/daemon_test.go` (runtime fields, omitted metadata,
+  absolute config path), `internal/cli/status_test.go` (rendering),
+  `internal/cli/doctor_test.go` (stopped/unexpected IPC, permission warning,
+  config mismatch, listener fallback/missing metadata, running-daemon embedded
+  DNS proof, running DNS failure, stopped-daemon custom ports), and updated
+  existing call sites in `internal/cli/cli_test.go`, `routes_test.go`,
+  `internal/daemon/stress_test.go`.
+- Docs: README "Runtime visibility", `docs/architecture.md` `/status`/CLI
+  descriptions, beta.8 workspace records.
+
+### Verification evidence
+
+- `gofmt` on changed Go files: clean (`gofmt -d` empty).
+- `go test -race ./internal/cli ./internal/daemon ./internal/proxy`: ok.
+- `go vet ./...`: ok.
+- `make test`: all checks passed — 6 passed, 2 skipped
+  (`golangci-lint` and `govulncheck` are not installed locally; CI remains the
+  lint/vulnerability gate). Unit tests inside `make test` run with `-race`.
+- `git diff --check`: clean.
+- Platform limitation: runtime verification was Linux only. `make test`
+  cross-compiled darwin/arm64, but that is not macOS runtime verification.
+
+### Remaining limitations / owner checks
+
+- A daemon started before this change reports no listener metadata; `status`
+  shows `unknown` and `doctor` warns rather than claiming listeners are present.
+- `doctor` cannot prove embedded DNS while the daemon is stopped; it reports
+  that as a warning by design.
+- Owner-side manual verification should cover: `devtether up`, `devtether
+  status` showing actual listeners/config path, fallback case if reproducible,
+  `devtether doctor` against the running daemon, `devtether down` + `doctor`
+  stopped-daemon checks, and a second config path to confirm the mismatch
+  warning.
+
+## §1v Focused correction + verification — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
+
+Owner review accepted the runtime metadata architecture but required one focused
+correction before integration. Historical §1t/§1u are preserved; this section
+supersedes only the DNS-proof mechanism and records the classification
+correction.
+
+### Corrections
+
+- Embedded DNS proof: replaced the `net.Resolver.LookupHost` custom-dialer proof
+  with a direct bounded `github.com/miekg/dns` A-record `ExchangeContext` query
+  to `status.DNSAddr`. `validateEmbeddedDNSResponse` requires `RcodeSuccess`, at
+  least one A answer, and every A answer to be IPv4 loopback `127.0.0.1`;
+  NXDOMAIN/NODATA/wrong-IP/no-A/nil responses fail. No new dependency or
+  resolver abstraction was added (`miekg/dns` was already direct).
+- System DNS diagnostics: running-daemon doctor now reports `Embedded DNS` and
+  `System DNS` separately. Embedded DNS failure is fatal; system resolver
+  failure or non-loopback resolution is a warning because it does not block
+  daemon startup. Stopped-daemon DNS verification remains warning-only.
+- Failure classification: `GET /routes` failure while the daemon is running is
+  now a failed `Routes` check (was warning); unsafe runtime paths and unexpected
+  IPC remain failed, permission remains warning with sudo guidance, and
+  held-lock/missing-socket remains unknown/failure via `daemon.DaemonRunning()`
+  with no D-1 recovery.
+- Workspace classification: the tracker now records the batch as a `[Chore]`
+  improvement under the release's valid categories instead of `[Feature]`;
+  §1t/§1u history is unchanged.
+
+### Regression coverage
+
+- `TestQueryEmbeddedDNS`, `TestValidateEmbeddedDNSResponse` (loopback,
+  NXDOMAIN, wrong IP, no A, nil), `TestDoctorRunningDNSFailure`,
+  `TestDoctorRunningListRoutesFailure`,
+  `TestProbeDoctorDaemonHeldLockMissingSocket`, and
+  `TestProbeDoctorDaemonUnsafeRuntimeDir`, plus the existing running/stopped/
+  permission/config-mismatch/listener tests.
+
+### Verification evidence
+
+- `gofmt` clean; `./bin/golangci-lint run --timeout=5m ./...` reported 0 issues
+  (CI-pinned v2.15.0 installed under ignored `bin/`); `make test` passed all
+  checks — 8 passed, 0 skipped — including `govulncheck` v1.7.0 (0
+  vulnerabilities affecting code; 7 module vulnerabilities not called),
+  `go vet ./...`, `go test -race -count=1 ./...`, darwin/arm64 cross-compile,
+  and linux build; `git diff --check` clean.
+- Platform limitation: runtime verification was Linux only. `make test`
+  cross-compiled darwin/arm64, but that is not macOS runtime verification.
+
+### Integration state
+
+- Owner authorized one commit `feat(cli): expose runtime listeners and improve
+  daemon diagnostics` and a normal push to `origin/feature/devin` after these
+  corrections. No merge to `develop`, no PR, and no beta.8 closeout.
+
+## §1w Owner functional verification + CLI UX polish — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
+
+Owner-side functional verification passed for runtime listener visibility,
+running/stopped daemon diagnostics, embedded and system DNS checks,
+configuration mismatch detection, and fallback reporting. Owner-reported local
+`make test` also passed all 8 checks with zero skips. The implementation was
+accepted as functionally correct; this section records the approved focused CLI
+UX polish pass that followed.
+
+### Polish changes
+
+- DNS diagnostics now identify the selected `.localhost` domain as a
+  `representative test route` in `Embedded DNS`, `System DNS`, and stopped-mode
+  DNS output, while retaining the existing single-route verification mechanism.
+- Embedded DNS and system resolver messages were shortened and made parallel:
+  embedded proof still queries the daemon-reported DNS listener directly, and
+  system resolution remains a separate diagnostic.
+- Linux setcap guidance is now optional and context-aware: it runs only for a
+  stopped daemon when a configured proxy or DNS bind is privileged, says
+  `not needed for unprivileged binds` otherwise, and describes setcap as
+  optional remediation rather than a required fix. Privilege fallback wording no
+  longer repeats the capability name when the Setcap check already carries the
+  actionable command.
+- Config-mismatch warnings put the selected and daemon-loaded paths on separate
+  indented lines for readability with long paths.
+- Doctor check/warning labels now align to a 12-column name field so
+  `Embedded DNS` no longer shifts detail text relative to the other labels.
+- Stopped-mode DNS output uses `System DNS` terminology consistently and states
+  that embedded DNS requires a running daemon.
+
+### Regression coverage
+
+- Updated `TestDoctorRunningDaemon`, `TestDoctorRunningDNSFailure`,
+  `TestDoctorStoppedDaemon`, and `TestPrintDoctorDaemonCheckConfigMismatch` for
+  the new wording.
+- Added `TestDoctorStoppedDNSCheck` for stopped-mode representative-route/system
+  resolver wording and `TestPrivilegedBindsConfigured` for proxy/DNS privileged
+  port detection.
+
+### Verification evidence
+
+- `gofmt` clean on changed Go files; `go test ./internal/cli` ok.
+- Manual stopped `doctor --config` checks on Linux covered an unprivileged
+  proxy/DNS config (`Setcap not needed for unprivileged binds`) and a privileged
+  proxy config (optional setcap guidance plus fallback warning without duplicated
+  capability wording).
+- `make test` after the polish: 8 passed, 0 skipped — module verify/tidy, lint
+  0 issues, vet, govulncheck no affecting vulnerabilities, `go test -race`,
+  darwin/arm64 cross-compile, and linux build all passed.
+- Platform limitation: runtime verification was Linux only; darwin/arm64 remains
+  cross-compile evidence, not macOS runtime verification.
+
+### Scope guard
+
+Presentation-only: no diagnostic mechanism, security boundary, meaningful exit
+semantics, runtime metadata architecture, dependency, config field, or fallback
+behavior changed. Owner authorized one follow-up commit and normal push to
+`origin/feature/devin`; no merge to `develop`, no PR, and no beta.8 closeout.

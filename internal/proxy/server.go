@@ -17,6 +17,9 @@ import (
 	"github.com/ivin-titus/devtether/internal/router"
 )
 
+// FallbackPort is the proxy port used when the configured port cannot be bound.
+const FallbackPort = 8080
+
 // Server wraps an http.Server configured as a reverse proxy with
 // graceful shutdown support.
 type Server struct {
@@ -50,7 +53,7 @@ func NewServer(cfg config.ProxyConfig, resolver router.Resolver, tracker *health
 			IdleTimeout:       idleTimeout,
 		},
 		port:     cfg.Port,
-		fallback: 8080,
+		fallback: FallbackPort,
 	}
 }
 

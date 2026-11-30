@@ -119,6 +119,26 @@ to YAML, so divergence always resolves at restart, back to YAML.
   API use. The mechanism is unchanged (one opaque field + one query param),
   only its optionality was dropped.
 
+## Runtime listener visibility and daemon-aware diagnostics (approved 2026-11-30)
+
+Owner-approved scope: make `status`/`doctor` report operational truth from the
+running daemon instead of repeating YAML assumptions. Decisions recorded:
+
+- `/status` gains additive listener/runtime fields only; existing fields and
+  command behavior stay compatible. Metadata is immutable, captured from
+  successful binds, and published before IPC serves.
+- `configPath` is reported absolute for identification; config loading and
+  relative `settings.log_path` resolution are unchanged.
+- `doctor` has two truthful modes: running daemon → report actual listeners,
+  live routes, embedded-DNS proof, and config-path mismatch; stopped daemon →
+  pre-start environment checks with the existing proxy fallback policy.
+- IPC absence is not inferred from one dial error alone: refused/missing
+  socket is treated as stopped only when the existing flock probe finds no
+  daemon. Permission, unsafe runtime directory, unresponsive endpoint, and
+  unexpected transport/response errors remain distinct.
+- No D-1 socket-loss recovery, no second process-discovery mechanism, no new
+  dependencies, no polling, no proxy fallback behavior change.
+
 ## Boundaries (owner-stated)
 
 No YAML persistence/watchers; no Engine 2/3/4 work; no `/api` prefix migration;

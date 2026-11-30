@@ -12,6 +12,7 @@ import (
 	"github.com/ivin-titus/devtether/internal/netutil"
 	"github.com/spf13/cobra"
 )
+
 // ErrDaemonNotRunning identifies a status request made while no daemon is reachable.
 var ErrDaemonNotRunning = errors.New("DevTether daemon is not running")
 
@@ -41,7 +42,9 @@ Displays a table with:
   - Uptime: Duration the daemon has been running
   - Routes: Total number of active routes
   - Heap: Memory allocated by the daemon (in MB)
-  - Config: The devtether.yaml file the daemon loaded
+  - Config: The absolute devtether.yaml file the daemon loaded
+  - Proxy/DNS: The listener addresses actually bound by the daemon
+  - Fallback: Why the proxy is not on its configured port, when applicable
 
 Returns exit code 1 if the daemon is not currently running.`,
 	RunE: runStatus,
@@ -72,6 +75,27 @@ func renderStatus(w io.Writer, status *daemon.StatusResponse) {
 	_, _ = fmt.Fprintf(tw, "Uptime\t%s\n", status.Uptime)
 	_, _ = fmt.Fprintf(tw, "Routes\t%d\n", status.Routes)
 	_, _ = fmt.Fprintf(tw, "Heap\t%.1f MB\n", float64(status.MemAlloc)/(1024*1024))
-	_, _ = fmt.Fprintf(tw, "Config\t%s\n", status.ConfigPath)
+	loadedConfigPath := status.ConfigPath
+	if loadedConfigPath == "" {
+		loadedConfigPath = "unknown"
+	}
+	_, _ = fmt.Fprintf(tw, "Config\t%s\n", loadedConfigPath)
+	proxyAddr := status.ProxyAddr
+	if proxyAddr == "" {
+		proxyAddr = "unknown"
+	}
+	_, _ = fmt.Fprintf(tw, "Proxy\t%s\n", proxyAddr)
+	dnsAddr := status.DNSAddr
+	if dnsAddr == "" {
+		dnsAddr = "unknown"
+	}
+	_, _ = fmt.Fprintf(tw, "DNS\t%s\n", dnsAddr)
+	if status.ProxyFallbackReason != "" {
+		fallback := proxyFallbackNotice(status.ConfiguredProxyPort, status.ProxyAddr, status.ProxyFallbackReason)
+		if fallback == "" {
+			fallback = status.ProxyFallbackReason
+		}
+		_, _ = fmt.Fprintf(tw, "Fallback\t%s\n", fallback)
+	}
 	_ = tw.Flush()
 }

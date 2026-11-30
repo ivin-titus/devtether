@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ivin-titus/devtether/internal/config"
+	"github.com/ivin-titus/devtether/internal/proxy"
 	"github.com/spf13/cobra"
 )
 
@@ -149,27 +149,54 @@ func TestProxyFallbackNotice(t *testing.T) {
 }
 
 func TestCheckProxyPort(t *testing.T) {
-	// Bind an ephemeral port to simulate "in use".
-	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	// Occupying the fallback port itself leaves no recoverable fallback, so the
+	// check must fail rather than warn.
+	fallbackLn, err := listenTCP(proxy.FallbackPort)
+	if err != nil {
+		t.Skipf("fallback port %d unavailable: %v", proxy.FallbackPort, err)
+	}
+	defer func() { _ = fallbackLn.Close() }()
+
+	var passed, warnings, failed int
+	checkProxyPortStopped(io.Discard, proxy.FallbackPort, false, &passed, &warnings, &failed)
+	if failed != 1 {
+		t.Errorf("expected 1 failure for occupied fallback port, got %d", failed)
+	}
+	if warnings != 0 {
+		t.Errorf("expected 0 warnings for occupied fallback port, got %d", warnings)
+	}
+	if passed != 0 {
+		t.Errorf("expected 0 passed for occupied fallback port, got %d", passed)
+	}
+}
+
+func TestCheckProxyPortFallbackWarning(t *testing.T) {
+	// An occupied configured port with a free fallback port should warn, not fail.
+	occupiedLn, err := listenTCP(0)
 	if err != nil {
 		t.Fatalf("failed to bind ephemeral port: %v", err)
 	}
-	defer func() { _ = ln.Close() }()
+	defer func() { _ = occupiedLn.Close() }()
+	occupiedPort := occupiedLn.Addr().(*net.TCPAddr).Port
+	if occupiedPort == proxy.FallbackPort {
+		t.Skip("ephemeral port collided with fallback port")
+	}
+	fallbackLn, err := listenTCP(proxy.FallbackPort)
+	if err != nil {
+		t.Skipf("fallback port %d unavailable: %v", proxy.FallbackPort, err)
+	}
+	_ = fallbackLn.Close()
 
-	_, portStr, _ := net.SplitHostPort(ln.Addr().String())
-
-	var passed, warnings int
-
-	// The occupied port should produce a warning, not a pass.
-	var occupiedPort int
-	_, _ = fmt.Sscanf(portStr, "%d", &occupiedPort)
-	checkProxyPort(occupiedPort, false, &passed, &warnings)
+	var passed, warnings, failed int
+	checkProxyPortStopped(io.Discard, occupiedPort, false, &passed, &warnings, &failed)
 	if warnings != 1 {
-		t.Errorf("expected 1 warning for occupied port, got %d", warnings)
+		t.Errorf("expected 1 warning for occupied port with free fallback, got %d", warnings)
+	}
+	if failed != 0 {
+		t.Errorf("expected 0 failures for occupied port with free fallback, got %d", failed)
 	}
 	if passed != 0 {
-		t.Errorf("expected 0 passed for occupied port, got %d", passed)
+		t.Errorf("expected 0 passed for occupied port with free fallback, got %d", passed)
 	}
 }
 

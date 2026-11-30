@@ -2,6 +2,75 @@
 
 Append-only working record. Entries newest-first.
 
+## 2026-11-30 — Doctor CLI UX polish + owner verification recorded (Devin)
+
+- Owner functional verification passed for runtime listener visibility,
+  running/stopped daemon diagnostics, embedded and system DNS checks,
+  configuration mismatch detection, and fallback reporting; local `make test`
+  passed all 8 checks with zero skips.
+- Applied the approved presentation-only polish: DNS diagnostics now identify
+  the selected `.localhost` domain as a representative test route, Embedded DNS
+  and System DNS messages are shorter and parallel, Linux setcap guidance is
+  optional/context-aware for stopped privileged binds only, config-mismatch
+  paths are split onto separate lines, and doctor labels align consistently.
+- Updated focused doctor tests plus README and architecture wording. No
+  diagnostic mechanism, security boundary, exit semantics, dependency, or
+  runtime metadata change.
+- Verification: `go test ./internal/cli` ok; manual stopped `doctor --config`
+  checks for unprivileged and privileged binds on Linux showed the intended
+  output; `make test` passed 8/0 after the polish. Linux runtime only.
+- Evidence recorded in `audit_report.md` §1w. Owner authorized one follow-up
+  commit and normal push to `origin/feature/devin`; no merge/PR/beta.8 closeout.
+
+## 2026-11-30 — Runtime diagnostics correction pass + authorized integration (Devin)
+
+- Applied owner-requested corrections: embedded DNS proof now uses a direct
+  bounded `miekg/dns` A-record query to the daemon-reported DNS listener and
+  validates loopback answers; `doctor` reports `Embedded DNS` and `System DNS`
+  separately; live-route retrieval failure is fatal; permission stays warning;
+  held-lock/missing-socket and unsafe-path IPC cases have regression coverage.
+- Reclassified the tracker entry as a `[Chore]` improvement under the release's
+  valid categories while preserving §1t/§1u history; README and implementation
+  plan updated to match.
+- Verification: CI-pinned `golangci-lint` v2.15.0 and `govulncheck` v1.7.0
+  installed under ignored `bin/`; `make test` 8 passed/0 skipped (lint 0 issues,
+  vet ok, govulncheck no affecting vulnerabilities, race tests ok,
+  cross-compile/build ok); `git diff --check` clean. Linux runtime only.
+- Owner authorized one commit `feat(cli): expose runtime listeners and improve
+  daemon diagnostics` and normal push to `origin/feature/devin`; no merge/PR/
+  beta.8 closeout.
+
+## 2026-11-30 — Runtime listener visibility + daemon-aware diagnostics implemented (Devin)
+
+- Implemented the approved batch on `feature/devin` as uncommitted changes:
+  daemon `/status` now carries immutable bind-derived `RuntimeInfo` (actual
+  proxy/DNS addresses, configured proxy port, fallback reason) plus the
+  absolute loaded config path; `status` renders the new rows; `doctor` is
+  daemon-aware for running/stopped/unexpected-IPC states and warns on
+  different-project config selection.
+- Verification: focused `-race` tests for cli/daemon/proxy ok, `go vet ./...`
+  ok, `make test` all checks passed (6 passed, 2 skipped — golangci-lint and
+  govulncheck not installed locally), `git diff --check` clean, gofmt clean.
+  Linux runtime verification only; darwin cross-compile is not macOS runtime
+  verification.
+- Evidence and remaining owner checks recorded in `audit_report.md` §1u.
+  No commit/push/PR; beta.8 remains open pending owner verification.
+
+## 2026-11-30 — Runtime listener visibility + daemon-aware diagnostics approved (Devin)
+
+- Owner supplied the beta.8 batch brief and approved implementation in-session:
+  actual bound proxy/DNS listeners, configured proxy port, fallback reason, and
+  absolute loaded config path in daemon `/status`; `status` rendering;
+  daemon-aware `doctor` for running/stopped/unexpected-IPC states and
+  different-project config handling.
+- Recorded scope in tracker, implementation plan §8, discussion decisions, and
+  focused pre-mortem in audit_report §1t before code changes. Key conditions:
+  immutable bind-derived metadata before IPC serve; absolute config path only
+  for identification; doctor must not bind ports held by the running daemon;
+  IPC absence requires the existing flock probe; embedded-DNS proof must query
+  the bound DNS address; stopped-daemon DNS resolution is a warning limitation.
+- No production code changed yet; no commit/push/PR. Beta.8 remains open.
+
 ## 2026-11-10 — Detached daemon log UID ownership UX refinement (Devin)
 
 - Owner-side test: `sudo ./devtether up` after deleting `.logs` failed with

@@ -188,7 +188,7 @@ func TestRunRoutesCheckExitCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := daemon.NewServer(e, health.NewTracker(), func() {}, "devtether.yaml")
+	srv := daemon.NewServer(e, health.NewTracker(), func() {}, "devtether.yaml", daemon.RuntimeInfo{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ln, err := srv.Listen(ctx)
@@ -229,13 +229,18 @@ func TestStartupTargetsCarryIncarnation(t *testing.T) {
 // into a later test's directory.
 func startTestDaemon(t *testing.T, e *router.Engine) *health.Tracker {
 	t.Helper()
+	return startTestDaemonWithRuntime(t, e, daemon.RuntimeInfo{}, "devtether.yaml")
+}
+
+func startTestDaemonWithRuntime(t *testing.T, e *router.Engine, runtimeInfo daemon.RuntimeInfo, configPath string) *health.Tracker {
+	t.Helper()
 	shortRuntimeDir(t)
 	tr := health.NewTracker()
 	for _, rv := range e.GetAllRoutes() {
 		tr.Register(rv.Domain, rv.Incarnation)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := daemon.NewServer(e, tr, cancel, "devtether.yaml")
+	srv := daemon.NewServer(e, tr, cancel, configPath, runtimeInfo)
 	ln, err := srv.Listen(ctx)
 	if err != nil {
 		t.Fatalf("daemon Listen: %v", err)

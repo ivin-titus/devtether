@@ -135,11 +135,13 @@ Current endpoints:
 | GET | `/routes` | List active routes with type, incarnation and latest health observations |
 | POST | `/routes` | Create an ephemeral live route (nonce; strict JSON `{"domain","port"}`) → 201, or 400/403/405/409/413/500 |
 | DELETE | `/routes/{domain}?inc=N` | Conditionally remove a route by incarnation (nonce) → 204, or 400/403/404/405/409 |
-| GET | `/status` | Report PID, uptime, route count, heap and config path |
+| GET | `/status` | Report PID, uptime, route count, heap, absolute config path, and the proxy/DNS listener metadata captured from successful binds |
 | POST | `/routes/check` | Probe every active route's backend and return structured results |
 | POST | `/shutdown` | Request graceful shutdown using the daemon nonce |
 
 The current API does not support configuration-file writes or YAML hot reload; runtime route mutation is memory-only and never persists to `devtether.yaml`.
+
+`/status` listener fields are immutable startup metadata: the daemon creates its IPC server only after the DNS and proxy binds succeed, then reports the actual bound addresses, the configured proxy port, and the classified fallback reason. Clients must treat absent listener fields as unknown rather than as proof that a listener is available.
 
 ### Instance and state ownership
 
@@ -161,12 +163,12 @@ The current API does not support configuration-file writes or YAML hot reload; r
 | `init` | Generate config; optionally configure resolver and Linux setcap |
 | `up` / `start` | Start the routing daemon |
 | `down` / `stop` | Gracefully stop the daemon |
-| `status` | Show daemon state |
+| `status` | Show daemon state, loaded config path, bound listeners, and proxy fallback reason |
 | `routes` | Show active routes (`--check` probes backends once) |
 | `routes add <domain> <port>` | Add an ephemeral live route to the running daemon |
 | `routes remove <domain>` | Remove a static or live route from the running daemon (confirmation; `-y` skips) |
 | `logs` | Show detached daemon logs |
-| `doctor` | Diagnose environment/configuration issues |
+| `doctor` | Diagnose environment/configuration issues; use daemon runtime metadata when IPC is reachable; DNS proof uses one `.localhost` route as a representative test route |
 | `version` | Show build information |
 
 Detached logs use the configured log directory. When `settings.log_path` is omitted, the default is `.logs/devtether.log` relative to the config file. Log opening is fail-closed: symlinked log directories/files, non-regular files, hard-linked files, and group/world-writable or foreign-owned paths are rejected before the daemon starts (only the final directory and `devtether.log` are protected; intermediate ancestors may be symlinks). Ownership is checked against the invoking user's real UID, matching the ADR-003 runtime-directory rule. The default log directory is shared across execution modes, so a different UID cannot reuse it: run with the same mode that created it, or set `settings.log_path` to a separate directory. Filesystems that do not honor Unix ownership (for example NTFS/exFAT/FUSE mounts) cannot satisfy a different-UID ownership check.

@@ -153,6 +153,22 @@ that, proxied traffic or an explicit check produces observations. A route
 with no conclusive observation reports `UNKNOWN`, which means "not yet
 checked" — it is not the same as `OFFLINE`.
 
+### Runtime visibility
+
+`devtether status` reports the absolute `devtether.yaml` path loaded by the
+daemon, the proxy/DNS listener addresses actually bound at startup, and the
+proxy fallback reason when the configured port could not be used.
+
+`devtether doctor` uses the running daemon's reported listeners and route
+table when IPC is reachable. It selects one active `.localhost` route as a
+representative test route, proves embedded DNS with a bounded A-record query
+to the reported DNS listener, and reports system resolver resolution for the
+same route separately, since a healthy embedded DNS server does not prove the
+OS resolver is configured. When the daemon is stopped, it checks the selected
+configuration and port availability instead; Linux setcap guidance appears only
+when a configured proxy or DNS bind is privileged, and embedded DNS resolution
+cannot be verified without a running daemon.
+
 ### Proxy port behavior
 
 The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only.
