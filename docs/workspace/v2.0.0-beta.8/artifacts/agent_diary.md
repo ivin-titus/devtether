@@ -2,6 +2,22 @@
 
 Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
 
+## 2026-11-30 — Beta.8 dependency maintenance (Devin: SWE-2 Flash Max)
+
+- Investigated Dependabot PRs #17/#18: both failed only `Security &
+  Vulnerability` because they target `main`'s Go 1.27.1 graph; `govulncheck`
+  reported affecting standard-library vulnerabilities fixed in Go
+  1.27.2/1.27.3/1.27.4. The other five checks passed; this was not a dependency
+  incompatibility.
+- Applied the compatible updates together on `feature/devin`: `x/sync`
+  v0.24.0 → v0.25.0, `x/term` v0.47.0 → v0.48.0, and required direct `x/sys`
+  v0.49.0 → v0.50.0; `.github/dependabot.yml` now targets `develop` for gomod
+  and github-actions updates.
+- Verification: `go mod verify`, `go mod tidy`, `make test` 8 passed/0 skipped
+  (lint, vet, govulncheck, race tests, darwin/arm64 cross-compile, linux build),
+  `git diff --check`; Linux runtime only, macOS remains cross-compile/CI
+  evidence. Working tree only; no commit/push/merge/PR/tag; #17/#18 untouched.
+
 ## 2026-11-30 — Beta.8 workspace reconciliation corrections (Devin: SWE-2 Flash Max)
 
 - Owner accepted the pushed workspace-reconciliation commit subject to minor

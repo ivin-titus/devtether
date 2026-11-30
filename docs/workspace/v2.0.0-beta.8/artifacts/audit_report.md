@@ -9,8 +9,9 @@ Append-only verification record per `devtether-audit` conventions.
 > (`3545393` + `58cadbb`) and runtime listener/daemon-aware diagnostics
 > (`00bfa19` + `b5c6e36`). Approved but not implemented: DNS listener binding
 > validation/invalid proxy-target prevention (no DNS answer/resolution change);
-> proxy forwarded headers/logging correctness. Outstanding verification
-> limitations: owner local macOS runtime
+> proxy forwarded headers/logging correctness. A supporting dependency-maintenance
+> batch is applied in the working tree pending owner review (§1y). Outstanding
+> verification limitations: owner local macOS runtime
 > evidence for the `feature/devin` batches is not recorded; CI macOS evidence
 > exists for `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry,
 > and release closeout remain pending. This summary supersedes earlier
@@ -25,6 +26,7 @@ Append-only verification record per `devtether-audit` conventions.
 - Probe-on-add + config-fallback guidance: §1s.
 - Runtime listener visibility + daemon-aware diagnostics: §1t pre-mortem,
   §1u implementation, §1v correction, §1w polish, §1x final owner verification.
+- Dependency maintenance: §1y.
 - Cross-release baseline/provenance: §1r.
 
 ## §1 Pre-mortem — Live Route Management design (rev 5)
@@ -1695,3 +1697,61 @@ The owner accepted the runtime listener visibility and daemon-aware diagnostics
 improvement, including the latest UX polish. No further implementation,
 polishing, or auditing is required for this batch. Beta.8 remains open; no
 merge to `develop`, no PR, and no beta.8 closeout.
+
+## §1y Dependency maintenance — Dependabot Go modules and Actions targeting (2026-11-30, Devin: SWE-2 Flash Max)
+
+Supporting `[Chore]` batch, not an eighth primary objective.
+
+### Dependabot PR investigation
+
+- PR #17 (`golang.org/x/sync` 0.23.0 → 0.25.0) and PR #18 (`golang.org/x/term`
+  0.46.0 → 0.48.0 with `golang.org/x/sys` 0.48.0 → 0.50.0) both target `main`.
+  Each had 5 passed checks and 1 failed check: `Security & Vulnerability`.
+- The failed job ran `govulncheck ./...` under Go 1.27.1 from `main`'s
+  `go.mod`. It reported 13 affecting Go standard-library vulnerabilities fixed
+  in Go 1.27.2/1.27.3/1.27.4, plus module findings not called by DevTether code.
+  This was a stale-base/toolchain vulnerability result, not evidence that the
+  proposed dependency updates were incompatible.
+
+### Compatibility findings and changes
+
+- Applied the compatible updates together on `feature/devin` baseline
+  `52c35ff`: `golang.org/x/sync` v0.24.0 → v0.25.0,
+  `golang.org/x/term` v0.47.0 → v0.48.0, and required direct
+  `golang.org/x/sys` v0.49.0 → v0.50.0. `x/term v0.48.0` requires `x/sys
+  v0.50.0`; all three modules declare `go 1.26.0`, compatible with the repo's
+  `go 1.27.4` and local `go1.27.4`.
+- Usage review: `x/sync/errgroup` is used by `internal/health`,
+  `internal/cli/logs.go`, and `internal/cli/up.go`; `x/term.IsTerminal` is
+  used by `internal/logger`, `internal/cli/tty.go`, and `internal/cli/up.go`;
+  `x/sys/unix` is used by daemon secure-path and CLI logfile code/tests.
+  Upstream diffs showed the used `errgroup` and `term.IsTerminal` APIs
+  unchanged; `x/sys` changes were outside the secure-path APIs used here.
+- `.github/dependabot.yml`: added `target-branch: "develop"` to both gomod and
+  github-actions updates. No labels, schedules, CI checks, or security scanning
+  were weakened. Dependabot's missing-label warnings on #17/#18 are repository
+  label configuration warnings, not the CI failure.
+
+### Verification evidence
+
+- `go get golang.org/x/sync@v0.25.0 golang.org/x/term@v0.48.0
+  golang.org/x/sys@v0.50.0` then `go mod tidy`; `go mod verify` passed.
+- `make test`: 8 passed, 0 skipped — module verify/tidy hygiene,
+  `golangci-lint` 0 issues, `go vet ./...`, `govulncheck` 0 vulnerabilities
+  affecting code (7 module vulnerabilities not called), `go test -race
+  -count=1 ./...`, darwin/arm64 cross-compile, and linux build.
+- `git diff --check` clean. Dependency/config diff: `.github/dependabot.yml`,
+  `go.mod`, `go.sum`; beta.8 workspace records were updated separately.
+- Platform limitation: runtime verification was Linux only; darwin/arm64 is
+  cross-compile evidence, not macOS runtime or macOS CI evidence.
+
+### State and disposition input
+
+- Working tree only on `feature/devin`; no commit, push, merge, PR, tag, or
+  beta.8 closeout. PRs #17/#18 were not modified, closed, or merged.
+- Owner disposition options after review: supersede/close #17/#18 once this
+  batch is committed and pushed, or handle them separately; future Dependabot
+  PRs should target `develop` under the updated config.
+- Repository default branch is `main`; Dependabot's documented default-branch
+  behavior means the new `target-branch: "develop"` takes effect once this
+  config reaches `main` through the normal flow.

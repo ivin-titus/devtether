@@ -63,6 +63,12 @@
   *Status:* **Committed and pushed on `feature/devin`; owner-accepted 2026-11-30 after minor corrections. Signed integration into `develop` remains pending; beta.8 stays open.** No merge/PR/tag/closeout.
   *Description:* Reconciled this tracker and the beta.8 artifacts to the seven-objective release scope, recorded the latest owner verification, corrected AI-attribution gaps without inventing history, organized plan/discussion/audit/diary, and performed a lightweight permanent-docs consistency check.
 
+- [ ] **[Chore] Dependency maintenance: Dependabot Go modules and Actions targeting**
+  *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
+  *Priority:* Medium
+  *Status:* **Implemented in the working tree on `feature/devin` baseline `52c35ff`; owner review pending.** No commit/push/merge/PR/tag; Dependabot PRs #17/#18 remain open and untouched.
+  *Description:* Applied the compatible Dependabot Go updates together — `golang.org/x/sync` v0.24.0 → v0.25.0, `golang.org/x/term` v0.47.0 → v0.48.0, and required direct `golang.org/x/sys` v0.49.0 → v0.50.0 — and set gomod/github-actions Dependabot updates to target `develop`. Evidence: `artifacts/audit_report.md` §1y.
+
 - [ ] **[Chore] Final pre-release QA**
   *Assignee:* TBD
   *Priority:* High
