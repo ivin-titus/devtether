@@ -2,6 +2,31 @@
 
 Append-only verification record per `devtether-audit` conventions.
 
+> **Current-state summary (2026-11-30):** beta.8 remains open. Integrated into
+> `develop`: on-demand route health (`6fac500`), live route management
+> (`f897117`), and filesystem/log hardening (`be6d5b6`). Owner-accepted on
+> `feature/devin`, integration pending: probe-on-add/CLI-UX batch
+> (`3545393` + `58cadbb`) and runtime listener/daemon-aware diagnostics
+> (`00bfa19` + `b5c6e36`). Approved but not implemented: DNS listener binding
+> validation/invalid proxy-target prevention (no DNS answer/resolution change);
+> proxy forwarded headers/logging correctness. Outstanding verification
+> limitations: owner local macOS runtime
+> evidence for the `feature/devin` batches is not recorded; CI macOS evidence
+> exists for `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry,
+> and release closeout remain pending. This summary supersedes earlier
+> section-level "current" or "outstanding" wording where the two conflict;
+> historical section text is preserved as evidence.
+
+## Navigation index
+
+- Live route management: §1 pre-mortem; §1b–§1k slice audits/reviews; §1r
+  baseline reconciliation.
+- Filesystem/log hardening: §1l–§1q audits; §1r integration/baseline.
+- Probe-on-add + config-fallback guidance: §1s.
+- Runtime listener visibility + daemon-aware diagnostics: §1t pre-mortem,
+  §1u implementation, §1v correction, §1w polish, §1x final owner verification.
+- Cross-release baseline/provenance: §1r.
+
 ## §1 Pre-mortem — Live Route Management design (rev 5)
 
 Independent review by an isolated Devin session
@@ -1653,3 +1678,20 @@ Presentation-only: no diagnostic mechanism, security boundary, meaningful exit
 semantics, runtime metadata architecture, dependency, config field, or fallback
 behavior changed. Owner authorized one follow-up commit and normal push to
 `origin/feature/devin`; no merge to `develop`, no PR, and no beta.8 closeout.
+
+## §1x Final owner verification — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
+
+Owner-side verification of `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f`
+(`fix(cli): clarify doctor diagnostics output`) passed. At verification time,
+`feature/devin` and `origin/feature/devin` were both at `b5c6e36`.
+
+The owner confirmed all running/stopped diagnostics, privileged and
+unprivileged configurations, representative DNS route messaging, configuration
+mismatch warnings, runtime listener visibility, and diagnostic exit behavior
+work as expected. Owner-reported local `make test` passed all 8 checks with
+zero skips.
+
+The owner accepted the runtime listener visibility and daemon-aware diagnostics
+improvement, including the latest UX polish. No further implementation,
+polishing, or auditing is required for this batch. Beta.8 remains open; no
+merge to `develop`, no PR, and no beta.8 closeout.

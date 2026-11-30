@@ -1,6 +1,51 @@
 # Agent Diary — v2.0.0-beta.8
 
-Append-only working record. Entries newest-first.
+Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
+
+## 2026-11-30 — Beta.8 workspace reconciliation corrections (Devin: SWE-2 Flash Max)
+
+- Owner accepted the pushed workspace-reconciliation commit subject to minor
+  corrections; this entry supersedes the `model not recorded` attribution for
+  the reconciliation/runtime-diagnostics session: session metadata reported
+  selected Devin mode `swe-2-flash-max` (picker selection; runtime model not
+  independently confirmed), recorded as `SWE-2 Flash Max`.
+- Corrected objective 6 wording to DNS listener binding validation plus invalid
+  proxy-target prevention, explicitly not a DNS answer/resolution change; fixed
+  objective 3's evidence reference away from `implementation_plan.md` §8; marked
+  the workspace reconciliation task committed/pushed/owner-accepted with signed
+  integration still pending; clarified `b5c6e36` as the verified
+  pre-reconciliation baseline rather than current HEAD.
+- Documentation-only amendment of the reconciliation commit; no code, tests,
+  dependencies, config, merge, PR, tag, or beta.8 closeout.
+
+## 2026-11-30 — Beta.8 workspace reconciliation (Devin: model not recorded)
+
+- Read the mandated references and beta.7 workspace, then reconciled beta.8
+  `tracker.md` to the seven approved release objectives plus separate
+  documentation/QA/closeout tasks; verified `origin/develop` = `be6d5b6` and
+  `origin/feature/devin` = `b5c6e36`.
+- Added release-oriented front matter to `implementation_plan.md`, a
+  release-wide index and pending-objective scope note to
+  `discussion_space.md`, a current-state summary/navigation index to
+  `audit_report.md`, and documented the diary ordering convention.
+- Corrected README's beta.8 status wording only; no code, test, dependency,
+  config, or release-closeout changes. Recorded the owner's clarification
+  that beta.8 Devin work was predominantly SWE-2 with some SWE-2 Flash and
+  Fable limited to one task; per-task model attribution remains recorded only
+  where already evidenced, otherwise `model not recorded`; the human owner
+  remains accountable.
+- Documentation-only working-tree changes; no commit/push/merge/tag/closeout.
+
+## 2026-11-30 — Final owner verification recorded for doctor diagnostics (Devin)
+
+- Owner verified `b5c6e36` (`fix(cli): clarify doctor diagnostics output`) and
+  accepted the runtime listener visibility and daemon-aware diagnostics
+  improvement, including the UX polish; running/stopped diagnostics,
+  privileged/unprivileged configs, representative DNS route messaging, config
+  mismatch warnings, runtime listener visibility, and exit behavior all passed.
+- Owner-reported local `make test` passed all 8 checks with zero skips.
+- Recorded final verification in the tracker, `audit_report.md` §1x, and the
+  implementation plan. Workspace record update only; beta.8 remains open.
 
 ## 2026-11-30 — Doctor CLI UX polish + owner verification recorded (Devin)
 

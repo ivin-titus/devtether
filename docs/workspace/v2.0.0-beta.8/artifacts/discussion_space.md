@@ -1,9 +1,34 @@
-# Discussion Space — Live Route Management (beta.8)
+# Discussion Space — v2.0.0-beta.8
+
+Release-wide discussion record. Sections distinguish approved decisions,
+historical/superseded decisions, accepted trade-offs, remaining design
+questions, and deferred proposals. Decision identifiers are preserved.
+
+## Release-wide index
+
+- Approved decisions: D1–D15 below cover live route management; the
+  runtime-listener/daemon-diagnostics scope is recorded in its own section.
+- Historical/superseded: D13 is superseded by D14; the earlier optional
+  conditional-delete wording is superseded by mandatory `?inc=`.
+- Accepted trade-offs: persistent config vs ephemeral runtime state;
+  two-snapshot health reads; unbounded incarnation tombstones.
+- Remaining design questions: objectives 6–7 need owner-approved designs
+  before implementation.
+- Deferred proposals: `tracker.md` Scope Discoveries.
+
+## Pending approved objectives (scope only)
+
+- DNS loopback enforcement and invalid proxy-target prevention: approved
+  release objective; intended fix is DNS listener binding validation plus
+  invalid proxy-target prevention, not a change to DNS answers or resolution
+  behavior; no detailed design approved yet.
+- Reverse proxy forwarded headers and logging correctness: approved release
+  objective; no detailed design approved yet.
+
+## Approved decisions (live route management)
 
 Design decisions approved by the owner across five plan revisions
-(rev 5, 2026-11-01). Anything not listed here is out of scope.
-
-## Approved decisions
+(rev 5, 2026-11-01). Anything not listed here is out of scope for that batch.
 
 | # | Decision | Ruling |
 |---|---|---|

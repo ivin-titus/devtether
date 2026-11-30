@@ -1,7 +1,37 @@
-# Implementation Plan — Live Route Management (beta.8)
+# Implementation Plan — v2.0.0-beta.8
 
-Design rev 5, owner-approved architecturally. Baseline `develop` @ `6fac500`.
-Code-verified against `internal/{router,health,daemon,proxy,cli,config}`.
+Release-oriented index for the approved beta.8 scope. The detailed batch designs are preserved below; they are implementation records, not the whole release plan.
+
+## Release objectives and status
+
+| Objective | Category | State | Evidence / next gate |
+|---|---|---|---|
+| On-demand and passive route health diagnostics | Feature | Integrated | `6fac500` on `develop`; audit §1r |
+| Live runtime route management | Feature | Integrated; abnormal-case QA pending | `f897117` on `develop`; detailed design below |
+| Health initialization, CLI UX and regression-test strengthening | Chore/improvement | Owner accepted; integration pending where applicable | `3545393` + `58cadbb` on `feature/devin`; audit §1s |
+| Runtime listener visibility and daemon-aware diagnostics | Chore/improvement | Owner accepted; integration pending | `00bfa19` + `b5c6e36` on `feature/devin`; audit §1t–§1x |
+| Daemon filesystem and detached log hardening | Security | Integrated | `be6d5b6` on `develop`; audit §1l–§1r |
+| DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Approved; implementation pending | approved scope only; no DNS answer/resolution change; detailed design requires owner approval |
+| Reverse proxy forwarded headers and logging correctness | Bug Fix | Approved; implementation pending | approved scope only; detailed design requires owner approval |
+
+## Boundaries and gates
+
+- `feature/devin` → `develop` PR flow; owner squash-merges. Owner-signed integration plus owner local-run verification is the acceptance gate.
+- Objectives 6 and 7 are approved scope only here; no detailed design is approved until the owner reviews one.
+- Deferred ideas stay in `tracker.md` Scope Discoveries; the CHANGELOG beta.8 entry and release closeout remain pending.
+
+## Remaining approved work
+
+1. Final abnormal-case QA for live route management.
+2. Owner integration decision for the probe-on-add and runtime-diagnostics batches on `feature/devin`.
+3. Owner-approved design, implementation, verification, and integration for DNS listener binding validation / invalid proxy-target prevention.
+4. Owner-approved design, implementation, verification, and integration for proxy forwarded headers / logging correctness.
+5. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
+
+---
+# Appendix A — Detailed approved batch designs
+
+The sections below preserve the detailed designs and execution records for the beta.8 batches. Baseline for the live-route design was `develop` @ `6fac500`; it was code-verified against `internal/{router,health,daemon,proxy,cli,config}`. Later sections record additional approved batches.
 
 ## 1. What changes (minimal diffs, Ponytail-applied)
 
@@ -455,3 +485,10 @@ config-mismatch readability, and aligned doctor check labels. The polish changed
 presentation only; diagnostic mechanisms, security boundaries, exit semantics,
 and runtime metadata architecture are unchanged. Polish evidence is recorded in
 `audit_report.md` §1w.
+
+Final owner verification of `b5c6e36` passed 2026-11-30: running/stopped
+diagnostics, privileged/unprivileged configurations, representative DNS route
+messaging, configuration mismatch warnings, runtime listener visibility, and
+diagnostic exit behavior all worked as expected, and owner-reported local
+`make test` passed 8/0. The owner accepted the improvement, including the UX
+polish; beta.8 remains open. Evidence is recorded in `audit_report.md` §1x.

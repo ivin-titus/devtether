@@ -5,49 +5,75 @@
 ## Active Tasks
 <!-- Valid Categories: [Bug Fix], [Feature], [Chore], [Security], [Docs] -->
 
-- [ ] **[Feature] Live Route Management (`devtether routes add` / `devtether routes remove`)**
+> **Attribution note:** owner clarification 2026-11-30: beta.8 Devin work was predominantly SWE-2, with SWE-2 Flash used for some tasks and Fable limited to one task. Session metadata for the 2026-11-30 reconciliation/runtime-diagnostics session reported selected Devin mode `swe-2-flash-max`; it is recorded as `SWE-2 Flash Max` (picker selection, runtime model not independently confirmed). Specific model labels are preserved only where recorded; other entries that show `via Devin` or `model not recorded` lack a reliable per-task model identifier, and no historical model is retroactively invented. Human owner verification and integration approval remain the acceptance gates.
+
+### Primary release objectives
+
+- [x] **[Feature] On-demand and passive route health diagnostics**
+  *Assignee:* `@ivin-titus (via Devin: model not recorded)`
+  *Priority:* High
+  *Status:* **Integrated into `develop` at `6fac500` (`feat(health): add on-demand route diagnostics`).** Evidence: `audit_report.md` §1r baseline reconciliation and current `origin/develop` ancestry.
+  *Description:* Route health is observational metadata fed by startup verification, proxy observations, and on-demand `routes --check` / `POST /routes/check`; unchecked routes report `unknown`. No periodic polling.
+
+- [ ] **[Feature] Live runtime route management**
   *Assignee:* `@ivin-titus (via Devin: SWE-2)`
   *Priority:* High
-  *Status:* **Implemented and merged into `develop` via owner-signed squash commit `f897117` (2026-11-10). Owner-verified: local run on Zorin OS 18 covered all normal interactive flows including remove-confirmation and `-y` (owner, 2026-11-11); abnormal-case QA remains part of final pre-release QA. Remaining Slice 4 work and beta.8 release closeout are open.**
+  *Status:* **Integrated into `develop` via owner-signed squash commit `f897117`; owner-verified normal flows on Zorin OS 18 (2026-11-11). Final abnormal-case QA remains pending in pre-release QA.** Slice SHAs are historical provenance, not reachable commits.
   *Delivered:* `f897117` on `develop`.
-  *Implementation history:* developed on `feature/devin` as Slices 1–4 — `20ef459` (config + router), `babaaf42` (health incarnations), `1dd37bb` (IPC + CLI), `c84acbd` (docs Batch 1), `71c2160` (docs Batch 2), `1bedca7` (Batch 2.1 UX accuracy corrections) — and squash-merged as `f897117`. The slice SHAs are historical references: they are superseded by `f897117` and are not reachable in the current tree.
-  *Reviews recorded:* owner review of Slice 1 @ `20ef459` vs `develop` (2026-11-07): no confirmed code defects. Independent review of Slice 2 @ `babaaf42` (2026-11-07, fresh read-only audit + external review): no confirmed code defects; closure pass strengthened incarnation concurrency tests and reconciled workspace status (see [audit report](artifacts/audit_report.md) §1d). Slice 3 read-only pre-implementation audit at `7c25ff5` (2026-11-10): READY WITH CONDITIONS, no confirmed defects; owner accepted C1–C7 + clarifications and the strict `inc`/JSON decisions (§1e of the [audit report](artifacts/audit_report.md)); owner review of docs `7ff7e67` accepted the design with three corrections F1–F3 applied (§1f). Slice 3 implementation published at `1dd37bb` with a focused closure pass (literal CLI domain validation, opaque incarnation output, corrected `routes` help) — see [audit report](artifacts/audit_report.md) §1g. Slice 4 Batch 2.1 `1bedca7` independent read-only audit (2026-11-10): ACCEPT WITH CONDITIONS, no confirmed code defects — see [audit report](artifacts/audit_report.md) §1k. Minor observations recorded: the UNKNOWN footnote is less actionable in config-fallback mode when the daemon is unavailable (optional future UX polish, not a defect). Full design in [implementation_plan.md](artifacts/implementation_plan.md); decisions in [discussion_space.md](artifacts/discussion_space.md); pre-mortem + corrective review in [audit_report.md](artifacts/audit_report.md).
-  *Manual verification:* owner local run on Zorin OS 18 covering all normal interactive flows passed (owner, 2026-11-11); abnormal-case QA deferred to final pre-release QA.
-  *Blocked by:* nothing for the merged scope; Slice 4 remainder and beta.8 release closeout remain open.
-  *Description:* Runtime route mutation without `devtether down && devtether up`. Adds `POST /routes` (strict create → 201/409/413) and `DELETE /routes/{domain}?inc=N` (→204/404/409, incarnation required) on the existing flat IPC surface behind the IPC nonce, shared config route validation (`config.ValidateRoute`/`config.ValidateRouteDomain`), atomic create inside `router.Engine`, and incarnation-scoped health identity (`internal/health` extension of the generation model shipped in beta.7/post-beta.7). Runtime-only — never writes `devtether.yaml`: adds create ephemeral `type:"live"` routes discarded on restart; removes work on static AND live routes and require confirmation for BOTH (warning tailored to type; `-y/--yes` skips; non-TTY fails safe), and deletion is incarnation-required (`DELETE ?inc=N`; missing → 400, mismatch → 409) so a stale confirmation can never kill a concurrent replacement (D14/D15). No YAML persistence or file watching.
+  *Manual verification:* normal interactive flows passed, including remove-confirmation and `-y`; abnormal cases deferred to final pre-release QA.
+  *Description:* `POST /routes` and `DELETE /routes/{domain}?inc=N` on the flat IPC surface behind the nonce; `routes add`/`routes remove` are runtime-only, never write `devtether.yaml`, and deletion is incarnation-required. Full design in `implementation_plan.md` §1–§7; decisions in `discussion_space.md` D1–D15; audit evidence in `audit_report.md` §1–§1k.
 
-- [x] **[Chore] Proxy test strengthening + dependency updates**
-  *Assignee:* `@ivin-titus (via Devin: SWE-2)`
+- [ ] **[Chore] Health initialization, CLI UX and regression-test strengthening (improvement)**
+  *Assignee:* `@ivin-titus (via Devin: model not recorded)`
   *Priority:* Medium
-  *Status:* **Merged into `develop` via owner-signed squash commit `2b6a75f` (PR #14, 2026-10-31).**
-  *Description:* Strengthened `internal/proxy` handler tests (+409 lines in `internal/proxy/handler_test.go`) and updated module dependencies (`go.mod`/`go.sum`) plus the CI action pin (`.github/workflows/ci.yml`).
-  *Delivered:* `2b6a75f` on `develop`.
-  *Manual verification:* none recorded — evidence is the PR #14 CI gate and the owner-signed merge itself.
+  *Status:* **Owner accepted; integration pending where applicable.** Probe-on-add batch `3545393` + `58cadbb` is on `feature/devin` and owner-verified 2026-11-29 (`audit_report.md` §1s); earlier proxy test strengthening/dependency updates are integrated via `2b6a75f`.
+  *Manual verification:* **Passed 2026-11-29 (owner, local run)** for live-route health initialization, duplicate rejection, removal/re-addition, health transitions, config-fallback guidance, and ephemeral behavior; local `make test` passed.
+  *Description:* Successful live-route additions run one bounded synchronous backend probe so initial health is real immediately; inconclusive probes preserve `unknown`. Config-fallback UNKNOWN guidance and CLI/docs wording were corrected. Evidence: `artifacts/audit_report.md` §1s and `artifacts/agent_diary.md` (2026-11-29 owner verification); this small batch has no separate implementation-plan section.
 
-- [x] **[Security] Detached daemon log safe-open (symlink/arbitrary-file-write remediation)**
+- [ ] **[Chore] Runtime listener visibility and daemon-aware diagnostics (improvement)**
+  *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
+  *Priority:* Medium
+  *Status:* **Owner accepted; integration pending.** Implemented on `feature/devin` as `00bfa19` (`feat(cli): expose runtime listeners and improve daemon diagnostics`) plus UX polish `b5c6e36` (`fix(cli): clarify doctor diagnostics output`); both are reachable from `origin/feature/devin` and not from `origin/develop`.
+  *Manual verification:* **Passed 2026-11-30 (owner, local run) for `b5c6e36`:** running/stopped diagnostics, privileged and unprivileged configurations, representative DNS route messaging, configuration mismatch warnings, runtime listener visibility, and diagnostic exit behavior worked as expected; local `make test` passed all 8 checks with zero skips. Evidence: `audit_report.md` §1t–§1x.
+  *Description:* `/status` reports immutable bind-derived listener metadata, configured proxy port, fallback reason, and absolute config path; `status` renders them; `doctor` uses running-daemon IPC metadata/routes, proves embedded DNS with a direct bounded `miekg/dns` A-record query, reports system resolver resolution separately, and keeps stopped-daemon checks truthful. No D-1 recovery, no fallback behavior change.
+
+- [x] **[Security] Daemon filesystem and detached log hardening**
   *Assignee:* `@ivin-titus (via Devin: Fable 5.2 + SWE-2 Flash)`
   *Priority:* High
-  *Status:* **Integrated into `develop` via the owner-signed consolidated commit `be6d5b6` (2026-11-12); both `origin/develop` and `origin/feature/devin` point to it. Implemented + independently reviewed before integration; per the acceptance convention (`docs/workspace/README.md` §2) the owner-signed integration is the acceptance gate and it has passed.** Security implementation committed as `bcb20c3` (`fix(cli): reject unsafe symlinked daemon log paths`); documentation follow-up (UID review + audit/tracker reconciliation) committed as `d99cfff` (`docs(workspace): record detached log safe-open UID review and commit reference`); UID-ownership UX slice committed as `71e9dec` (`fix(cli): add actionable guidance to log ownership mismatch errors`). The six unsigned implementation commits (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`) were consolidated into the owner-signed `be6d5b6`; they and the superseded earlier integration commits `0d9b145`/`9e1e86f` are unreachable in current history — historical provenance only. Pre-mortem + verification evidence recorded in `audit_report.md` §1l. Helper `internal/cli/logfile.go` uses `golang.org/x/sys/unix` `Openat`+`O_NOFOLLOW`+`Fstat` validation; shared by `daemonize()` writes, `lastStartupError()` reads, and `devtether logs` reads. 22 regression tests added in `internal/cli/logfile_test.go`. gofmt/race-tests/build/vet/lint(0 issues)/cross-compile(linux+darwin)/diff-check all pass. The `bash scripts/test.sh` module-hygiene failure noted during verification was pre-commit only (uncommitted `go.mod`); it is resolved now that `bcb20c3` is committed. Follow-up UID-ownership UX slice (actionable mismatch errors + first-run/foreign-owner/concurrency regression tests + docs) pushed as `71e9dec`; its investigation found no code defect (environmental filesystem cause) — see `audit_report.md` §1m. **Slice 0 (runtime-directory isolation + secure resolution) committed as `1e5f152`; independent read-only audit returned ACCEPT WITH CONDITIONS (no confirmed production defect); audit conditions corrected with evidence (real foreign-ownership root-gated test executed under sudo, client no-dial test, doc corrections, ELOOP probe finding — ELOOP unreachable on Linux, ENOTDIR path covered instead); Batch 3 integration re-verification (2026-11-11, recorded in §1p): `go test -race -count=1 ./internal/...` PASS, `bash scripts/test.sh` PASS (6 passed, 2 skipped — linters absent at the time), build/vet/cross-compile (linux/darwin) PASS. Independent complete-branch integration audit of `feature/devin` @ `c716f03` (2026-11-11) returned **ACCEPT WITH CONDITIONS** — no confirmed defects, `make test` 8 passed / 0 skipped, race tests/build/vet/lint(0 issues)/govulncheck/cross-compile/root-gated tests/E2E all PASS; the four conditions were documentation-only and are corrected in this pass** — see `audit_report.md` §1n (pre-mortem), §1o (Slice 0 implementation + verification), §1p (Slice 0 independent audit + corrections + integration re-verification), §1q (complete-branch integration audit), §1r (owner integration + baseline reconciliation). **Post-integration evidence (verified 2026-11-28):** GitHub Actions CI + CodeQL green on the exact integrated commit `be6d5b6` (run 2026-11-12), including the `macos-latest` test matrix — the first actual macOS runtime evidence for this work (standard suite; root-gated tests skip unprivileged); the commit signature is valid per GitHub. Owner local-run verification of the integrated tree is not separately recorded. Beta.8 stays open.
-  *Description:* Devin Security finding (medium): `daemonize()` followed symlinks for `.logs/devtether.log` or a symlinked `settings.log_path` directory, allowing a malicious repository to redirect detached daemon stdout/stderr (including access-log lines) into an attacker-chosen file. Remediation: refuse symlinked log files/directories, require regular file + link count 1 + current-user ownership + no group/world write, fail closed before child spawn, preserve append/FD3 readiness/startup-error reporting.
+  *Status:* **Integrated into `develop` via owner-signed consolidated commit `be6d5b6` (2026-11-12); CI and CodeQL green on that commit. Per the acceptance convention (`docs/workspace/README.md` §2), the owner-signed integration is the acceptance gate and it has passed.** Unsigned slice SHAs are unreachable historical provenance only.
+  *Description:* Detached daemon log safe-open plus runtime-directory isolation and secure resolution; shared by daemon writes, startup-error reads, and `devtether logs`. Evidence: `audit_report.md` §1l–§1r.
 
-- [x] **[Chore] `scripts/test.sh` executable bit**
+- [ ] **[Bug Fix] DNS loopback enforcement and invalid proxy-target prevention (security)**
   *Assignee:* TBD
-  *Priority:* Low
-  *Status:* **Fixed in `73a14d6` (historical provenance) and integrated into `develop` via the consolidated commit `be6d5b6`** — executable bit 100755 verified on `develop`; `make test` passes (6 passed, 2 skipped; golangci-lint/govulncheck not installed locally — both green in CI on `be6d5b6`).
+  *Priority:* High
+  *Status:* **Approved release scope; implementation pending.** Record approved scope only; do not treat as designed or implemented.
+  *Description:* Approved beta.8 objective: validate DNS listener binding is loopback-only and prevent invalid proxy targets/self-targeting. This is a binding/target validation fix, not a change to DNS answers or resolution behavior. Detailed design and test matrix require owner approval before implementation.
 
-- [ ] **[Feature] Live-route initial health probe + config-fallback UNKNOWN guidance**
-  *Assignee:* `@ivin-titus (via Devin)`
+- [ ] **[Bug Fix] Reverse proxy forwarded headers and logging correctness**
+  *Assignee:* TBD
   *Priority:* Medium
-  *Status:* **Implemented 2026-11-28 on `feature/devin`; committed and pushed to `origin/feature/devin` (`3545393` + `58cadbb`) on owner authorization; owner pre-push review passed with one confirmed-defect correction (201 response reads back recorded health — see `audit_report.md` §1s). Owner local-run verification PASSED 2026-11-29 and the implementation is accepted; awaiting integration decision.** Pre-mortem, implementation detail, and verification evidence in `audit_report.md` §1s.
-  *Manual verification:* **Passed 2026-11-29 (owner, local run):** live-route health initialization, duplicate rejection, removal and re-addition, health transitions, configuration-fallback guidance, and ephemeral route behavior all work as expected; local `make test` passed all checks. Implementation accepted by the owner.
-  *Description:* Owner-directed batch resolving the deferred probe-on-add question and §1k observation 3. A successful live-route addition (`POST /routes`) now performs one bounded synchronous TCP probe of the new route's backend (health's existing 200 ms probe semantics, generation allocated at probe start, incarnation-scoped recording) so the initial health status is real immediately; the 201 response reports the tracker's recorded observation for the new incarnation. Probe outcome never gates registration; inconclusive probes preserve UNKNOWN. The `printRoutes` UNKNOWN footnote in config-fallback mode no longer points at daemon-only observation sources; help text, README, and architecture §9 updated to match.
+  *Status:* **Approved release scope; implementation pending.** Record approved scope only; do not treat as designed or implemented.
+  *Description:* Approved beta.8 objective: correct reverse-proxy forwarded-header handling and logging accuracy. Detailed design and test matrix require owner approval before implementation.
 
-- [ ] **[Chore] Runtime Listener Visibility and Daemon-Aware Diagnostics (improvement)**
-  *Assignee:* `@ivin-titus (via Devin)`
+### Supporting tasks
+
+- [x] **[Docs] Workspace reconciliation, documentation consistency and AI attribution**
+  *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
   *Priority:* Medium
-  *Status:* **Implemented, corrected, owner-verified, and polished 2026-11-30 on `feature/devin` (correction commit `00bfa19`); owner authorized a follow-up CLI UX polish commit and normal push to `origin/feature/devin`.** Pre-mortem in `audit_report.md` §1t; implementation + verification evidence in §1u; owner-requested correction pass in §1v; owner functional verification and CLI UX polish in §1w.
-  *Manual verification:* **Passed 2026-11-30 (owner, local run):** runtime listener visibility, running/stopped daemon diagnostics, embedded and system DNS checks, configuration mismatch detection, and fallback reporting all worked as expected; local `make test` passed all 8 checks with zero skips. A focused CLI UX polish pass was then applied and re-verified.
-  *Description:* Owner-approved beta.8 improvement (not a new feature): extend daemon `/status` with actual bound proxy/DNS listener addresses, configured proxy port, proxy fallback reason, and the absolute loaded config path; render them in `devtether status`; make `devtether doctor` daemon-aware (actual listeners when running, truthful stopped-daemon pre-start checks, direct embedded-DNS A-record proof plus separate system-DNS diagnostics, and explicit IPC-failure/config-mismatch handling). No merge/PR/beta.8 closeout.
+  *Status:* **Committed and pushed on `feature/devin`; owner-accepted 2026-11-30 after minor corrections. Signed integration into `develop` remains pending; beta.8 stays open.** No merge/PR/tag/closeout.
+  *Description:* Reconciled this tracker and the beta.8 artifacts to the seven-objective release scope, recorded the latest owner verification, corrected AI-attribution gaps without inventing history, organized plan/discussion/audit/diary, and performed a lightweight permanent-docs consistency check.
+
+- [ ] **[Chore] Final pre-release QA**
+  *Assignee:* TBD
+  *Priority:* High
+  *Status:* **Pending.** Includes live-route abnormal-case QA and any remaining owner local-run verification before release closeout.
+  *Description:* Final QA gate for beta.8 after objectives 6 and 7 are implemented, verified, owner-accepted, and integrated as required.
+
+- [ ] **[Docs] Beta.8 CHANGELOG entry and release closeout**
+  *Assignee:* TBD
+  *Priority:* Medium
+  *Status:* **Pending release gate.** Do not publish a beta.8 changelog entry or close beta.8 before remaining implementation, verification, integration, and owner approval.
+  *Description:* Final release-history and workspace closeout after all approved beta.8 objectives are complete.
 
 ## Scope Discoveries (Deferred / Backlog)
 *(If an audit or idea creates new problems mid-sprint, log it here. Do NOT derail the current release.)*
@@ -59,12 +85,10 @@
 - [ ] **[Bug] Daemon IPC socket-loss recovery (D-1)** *(confirmed still applicable 2026-11-28)* — deleting the IPC socket while the daemon runs leaves it alive but unreachable: the daemon binds the socket once in `Server.Listen` (`internal/daemon/daemon.go`) and never re-creates it; clients resolving `SocketPath()` then find no file and report "not running". `CleanStaleSocket`'s PID guard correctly refuses cleanup while the daemon lives, and `down` itself requires IPC — recovery is a manual process kill. Previously identified as non-blocking for the security integration; deferred pending owner prioritization. No recovery mechanism implemented or approved.
 
 ## Baseline & Provenance
-- Baseline (verified 2026-11-28): `feature/devin` = `develop` = `be6d5b6` — the owner-signed consolidated security remediation. `be6d5b6` consolidates the six unsigned `feature/devin` commits (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`) and supersedes the earlier integration commits `0d9b145`/`9e1e86f`; all of these SHAs are unreachable in current history and retained as provenance only. Branch flow: `feature/devin` → PR into `develop`; owner squash-merges; never merge.
-- `origin/main` is an ancestor of `origin/develop`; `develop` = `main` + 4 owner-signed commits not yet on main:
-  - `2b6a75f` — proxy test strengthening + dep bumps (PR #14).
-  - `6fac500` — on-demand route health: `internal/health` tracker, one-shot startup check, `POST /routes/check`, `routes --check` (PR #15). Live routes extend this tracker.
-  - `f897117` — live route management (squash merge of beta.8 Slices 1–4).
-  - `be6d5b6` — daemon filesystem security hardening (detached log safe-open + runtime-directory isolation; consolidates the unsigned commits above).
+- Verified 2026-11-30 pre-reconciliation baseline: `origin/develop` = `be6d5b68b1704ba56e88643925094b9748c9a89f` (`be6d5b6`, owner-signed security integration). Pre-reconciliation `origin/feature/devin` = `feature/devin` = `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f` (`b5c6e36`), the verified baseline tip; it is not the current HEAD after the beta.8 workspace reconciliation docs commit. Before that docs commit, `feature/devin` was five commits ahead of `origin/develop`: `3545393` (baseline docs), `58cadbb` (probe-on-add), `bd1fa4f` (owner-verification docs), `00bfa19` (runtime diagnostics), `b5c6e36` (doctor UX polish).
+- `be6d5b6` consolidates the six unsigned `feature/devin` commits (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`) and supersedes earlier integration commits `0d9b145`/`9e1e86f`; those SHAs are unreachable in current history and retained as provenance only.
+- `origin/main` is an ancestor of `origin/develop`; `develop` = `main` + owner-signed commits including `2b6a75f` (proxy tests/deps, PR #14), `6fac500` (on-demand route health, PR #15), `f897117` (live route management squash), and `be6d5b6` (filesystem security hardening).
+- Branch flow: `feature/devin` → PR into `develop`; owner squash-merges; never merge. Owner-signed merge into `develop` plus owner local-run verification is the acceptance gate.
 
 ## Canonical references
 - [Architecture](../../architecture.md) · [ADR index](../../adr/README.md) · [Engineering standards](../../engineering-standards.md) — current technical truth; verify workspace claims against them and the source tree.

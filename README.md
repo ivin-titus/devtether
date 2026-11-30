@@ -6,7 +6,7 @@ DevTether is a self-hosted local development networking toolkit written in Go. I
 
 > [!WARNING]
 > **Project Status: Beta**  
-> v2.0.0-beta.7 is the latest released beta and ships **Engine 1: Local Static Routing**. v2.0.0-beta.8 is in active development on `develop`; the remaining engines and sharing features are planned and are not part of either beta.
+> v2.0.0-beta.7 is the latest released beta and ships **Engine 1: Local Static Routing**. v2.0.0-beta.8 is in active development and unreleased; the remaining engines and sharing features are planned and are not part of either beta.
 
 ## ⚡ Quick Start
 
