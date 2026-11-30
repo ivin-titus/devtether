@@ -8,9 +8,10 @@ Append-only verification record per `devtether-audit` conventions.
 > (`a063319`), runtime listener/daemon-aware diagnostics (`225b2d9`), workspace
 > reconciliation (`8afbf75`), and dependency maintenance (`c5f8a24`).
 > Objective 6 DNS loopback enforcement and invalid proxy-target prevention is
-> implemented and verified on `feature/devin` pending owner verification and
-> signed integration (§1z–§1aa). Approved but not implemented: proxy forwarded
-> headers/logging correctness. Outstanding verification limitations: owner
+> integrated into `develop` at `8cd3a63` with owner acceptance QA 27 PASS /
+> 0 FAIL / 0 SKIP and valid owner signature/CI evidence (§1ac). Proxy forwarded
+> headers/logging correctness is approved but not implemented. Outstanding
+> verification limitations: owner
 > local macOS runtime evidence is not recorded; CI macOS evidence exists for
 > `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry, and release
 > closeout remain pending. This summary supersedes earlier section-level
@@ -27,7 +28,9 @@ Append-only verification record per `devtether-audit` conventions.
   §1u implementation, §1v correction, §1w polish, §1x final owner verification.
 - Dependency maintenance: §1y.
 - Objective 6 DNS bind/proxy-target prevention: §1z baseline/pre-mortem;
-  §1aa implementation, verification, and independent review.
+  §1aa implementation, verification, and independent review; §1ab correction
+  pass; §1ac integration reconciliation.
+- Objective 7 proxy forwarded headers/logging: §1ad pre-mortem, minimal design, implementation/verification, and post-review; §1ae focused corrections.
 - Cross-release baseline/provenance: §1r.
 
 ## §1 Pre-mortem — Live Route Management design (rev 5)
@@ -1933,3 +1936,189 @@ Linux runtime only; darwin/arm64 remains cross-compile evidence, not macOS
 runtime evidence.
 
 Owner verification and signed integration remain pending; beta.8 stays open.
+
+## §1ac Objective 6 integration reconciliation (2026-11-30, Devin)
+
+Verified repository state before objective-7 work: `origin/develop` =
+`origin/feature/devin` = `8cd3a6330bfbe615ce81b12fefd3468874ac346f`; local
+`feature/devin` tracks that commit with a clean tree. `origin/main` remains an
+ancestor of `origin/develop`.
+
+### Confirmed integration evidence
+
+- Owner-tested implementation `2fd0ca2eac72b9adc959f496a2145f567238558c`
+  and consolidated owner integration
+  `8cd3a6330bfbe615ce81b12fefd3468874ac346f` share parent
+  `c5f8a24ba6f4fa9b47cc7ec22455f5966022dd86` and have the identical tree
+  `0897b8bb4896bac09d1bbd55753eeec584efecc8`; their diffs against the common
+  parent are byte-identical across all 24 changed files.
+- `2fd0ca2` is unsigned and is historical provenance, not the integrated
+  branch commit. `8cd3a63` carries a PGP signature; GitHub commit
+  verification reports `verified: true` / `reason: valid`.
+- GitHub checks on `8cd3a63`: 5 passed, 0 failed, 0 pending — Lint & Module
+  Hygiene, Security & Vulnerability, Analyze (go), Test (ubuntu-latest), and
+  Test (macos-latest). This is CI evidence only; it is not a claim of owner
+  macOS runtime verification.
+- Owner acceptance QA recorded for the consolidated integration: 27 PASS /
+  0 FAIL / 0 SKIP. Previous agent-side automated verification recorded in the
+  commit/workspace: `make test` 8 passed, 0 skipped. Linux runtime
+  verification completed; no macOS runtime verification is inferred from
+  cross-compilation.
+
+Objective 6 is therefore marked integrated. Earlier SHAs remain provenance;
+historical §1z–§1ab records are unchanged. Beta.8 remains open for objective
+7 and the final release gates.
+
+## §1ad Objective 7 pre-mortem and minimal design (2026-11-30, Devin)
+
+Baseline: `feature/devin` at `8cd3a6330bfbe615ce81b12fefd3468874ac346f` with
+only objective-6 workspace reconciliation edits present. Go 1.27.4 standard
+library source was inspected for `httputil.ReverseProxy`, `ProxyRequest`,
+`net/http` `ResponseWriter` 1xx/101 behavior, and `http.ResponseController`.
+An isolated read-only pre-mortem reviewer was commissioned; its findings are
+folded into the implementation/verification record when returned.
+
+### Confirmed findings
+
+- `internal/proxy/handler.go` `Rewrite` calls `SetURL` + `SetXForwarded`, then
+  overwrites `X-Forwarded-Host` with `netutil.NormalizeHost(r.Host)`, so the
+  validated original authority's explicit port/case/trailing-dot form is lost.
+- `netutil.NormalizeHost` is intentionally only a routing-key normalizer. It
+  strips ports via `net.SplitHostPort` and can turn malformed authorities such
+  as `app.localhost:abc` into the registered route key `app.localhost`.
+- Go 1.27.4 `ReverseProxy` strips `Forwarded`, `X-Forwarded-For`,
+  `X-Forwarded-Host`, and `X-Forwarded-Proto` before `Rewrite`, but not
+  `X-Forwarded-Port`; an untrusted incoming value can survive today.
+- `internal/proxy/middleware.go` emits access summaries as `[access]`, while
+  engineering standards §6 reserve `[access]` for the future access-control
+  engine and assign proxy traffic to `[proxy]`.
+- Handler backend-error diagnostics are DEBUG-only, so default mode can show a
+  branded 502 without the throttled route/backend/failure-category diagnostic.
+- Middleware independently classifies every status >=500 as ERROR, so repeated
+  proxy-generated 502s can emit an unbounded ERROR stream even when the handler
+  diagnostic is throttled.
+- `loggingResponseWriter.WriteHeader` treats the first call as final. Go's
+  server contract allows multiple 1xx informational responses before one final
+  2xx–5xx response; the wrapper would suppress the later final status.
+- Upgrade/cancellation paths can complete without a final status through the
+  wrapper, so the default `statusCode = 200` can fabricate a successful response
+  in access logs. A hijacked 101 is not currently observed by the wrapper.
+- `sanitize` removes only CR/LF and leaves other terminal control characters.
+
+### Pre-mortem verdict and minimal design
+
+Verdict: sound to implement with the smallest boundary-local changes below; no
+ADR/architecture conflict found. Conditions: do not duplicate `NormalizeHost`,
+do not trust client forwarding metadata, do not suppress backend-generated
+errors, and do not change health classification.
+
+1. `internal/netutil`: add `ValidateAuthority` for HTTP authority syntax only —
+   bracketed IPv6 literal validation via `net/netip`, optional numeric port
+   1–65535, no empty host/port, no bare multi-colon IPv6, and no URI/userinfo
+   separators. It validates but does not normalize; routing still uses
+   `NormalizeHost` once.
+2. `internal/proxy/handler.go`: validate `r.Host` before normalization; store
+   the normalized route key and the validated original authority in request
+   context. In `Rewrite`, keep `SetURL` backend Host policy, call
+   `SetXForwarded`, then set `X-Forwarded-Host` to the validated original
+   authority and delete `X-Forwarded-Port`. Classify ErrorHandler failures into
+   sanitized categories, emit one throttled WARN diagnostic per target/cooldown
+   with raw details only at DEBUG, mark the request as proxy-generated, and
+   preserve existing health observation rules.
+3. `internal/proxy/middleware.go`: use `[proxy]`; track final versus
+   informational status correctly; preserve implicit 200 only for real writes;
+   avoid fabricated 200 when no final response exists; observe successful
+   hijacked upgrades as 101 without treating failed pre-hijack 101 as success;
+   downgrade only proxy-generated 5xx access summaries from ERROR to WARN;
+   strip terminal control characters in `sanitize`.
+4. Tests: extend `handler_test.go`/netutil tests for the authority matrix,
+   spoofed/duplicate forwarding headers, backend-observed Host/method/path/
+   query/body, malformed-authority 400s, default/verbose diagnostics,
+   throttling/cooldown/bounded cache, backend-generated 502 observability,
+   1xx/final status, upgrade success/failure, cancellation, and existing
+   streaming/health regressions.
+5. Docs/workspace: sync README/architecture/PRD/standards only where the
+   proxy contract/logging behavior is described; record design, verification,
+   and owner QA gate in the beta.8 workspace without closing objective 7.
+
+### Implementation, verification, and post-review (2026-11-30)
+
+Implemented on `feature/devin` from baseline `8cd3a6330bfbe615ce81b12fefd3468874ac346f`:
+
+- `internal/netutil`: added `ValidateAuthority` for HTTP authority syntax only,
+  with focused unit coverage; `NormalizeHost` remains the single routing-key
+  normalizer.
+- `internal/proxy/handler.go`: validates `r.Host` before normalization; carries
+  normalized route key, validated original authority, target, and observation
+  generation in request context. `Rewrite` keeps `SetURL`/`SetXForwarded`,
+  preserves the original authority in `X-Forwarded-Host`, and deletes
+  untrusted `X-Forwarded-Port`. `ErrorHandler` preserves ADR-008 abort behavior
+  and health rules, classifies dial/post-connect/stream/request failures,
+  emits throttled WARN diagnostics keyed by target URL with raw error details
+  only at DEBUG, and marks proxy-generated 502 responses.
+- `internal/proxy/middleware.go`: access summaries use `[proxy]`; final versus
+  informational status is tracked without fabricating `200` for cancelled or
+  aborted requests; hijacked upgrades log a neutral `DEBUG` outcome instead of
+  a fabricated `101`; proxy-generated failure summaries are `DEBUG` while
+  backend-generated `5xx` remain `ERROR`; `sanitize` strips terminal control
+  characters from untrusted request metadata.
+- Tests: new `internal/proxy/objective7_test.go` plus netutil authority tests
+  cover the authority/forwarding matrix, spoofed/duplicate forwarding headers,
+  malformed-authority 400s and valid-unregistered 404s, default/verbose
+  diagnostics, throttling/cooldown/bounded cache/independent targets/
+  concurrency, backend-generated 502 observability, informational 1xx, failed
+  upgrade handling, and cancellation/streaming/health regressions remain in
+  `handler_test.go`.
+- Docs/workspace: README, architecture, PRD, tracker, implementation plan,
+  discussion space, and agent diary synced; engineering standards already
+  assign `[proxy]` and reserve `[access]`, and no ADR rewrite was needed.
+
+Verification executed on Linux (`go1.27.4 linux/amd64`, `git 2.56.0`): `gofmt`;
+`go test -race -count=1 ./...`; `go vet ./...`; `go mod verify`; `git diff
+--check`; and `PATH=$HOME/go/bin:$PATH make test` with CI-pinned
+`golangci-lint` v2.15.0 and `govulncheck` v1.7.0 → 8 passed / 0 skipped.
+Darwin/arm64 is cross-compile evidence from `make test`, not macOS runtime
+verification.
+
+Independent post-implementation review `7f6fc038667a4e6cac58b3b8fe0c753c`
+verdict: **sound**; confirmed defects: none; credible risks: none material. It
+noted `ValidateAuthority` is intentionally narrower than full RFC authority
+grammar (no IPvFuture/percent-encoding/non-ASCII reg-name validation), which is
+acceptable for DevTether's `.localhost` routing scope and does not create a
+route bypass. The reviewer independently reran verification in a temp worktree
+with the same clean results.
+
+### Focused corrections after owner preliminary review (2026-11-30)
+
+Owner preliminary review of `e71bcaef138a9fc7063cf02ad8eb803e1acdbf77` found the
+core forwarded-header implementation sound subject to focused corrections.
+Applied on `feature/devin` before amendment:
+
+- Default-mode throttling: proxy-generated failure access summaries are `DEBUG`;
+  the single throttled `WARN` diagnostic remains per target URL/cooldown;
+  backend-generated `5xx` remain `ERROR`; the throttle key was restored to the
+  original per-target URL semantics.
+- Upgrade reporting: successful hijack marks headers sent/hijacked without
+  fabricating final status `101`; middleware logs a neutral `DEBUG` `→ hijacked`
+  outcome; failed pre-hijack upgrades still render normal errors; ADR-008 abort
+  behavior is preserved.
+- Authority/log sanitization: `ValidateAuthority` rejects percent-encoded and
+  non-ASCII host forms while preserving valid registered domains, case,
+  trailing dots, explicit numeric ports, and well-formed unregistered hosts;
+  `sanitize` now covers method/host/path/query metadata.
+- Regression coverage: added bounded default-mode output counts, deterministic
+  shared-target throttle coverage, backend `5xx` `ERROR`, verbose visibility,
+  sanitization, implicit final `200`, no-final-response no-summary, neutral
+  hijack, and retained failed-upgrade/streaming/health contracts.
+
+Independent post-correction review `db27403243d5477697a76215de8ca979` verdict:
+**sound-with-conditions**; no product-code defects. Its conditions were
+test-coverage gaps (implicit final status, no-final-response logging, and a
+deterministic shared-target test), addressed by the added tests. Credible risks
+noted: `Hijack` uses the direct `http.Hijacker` assertion, which is safe while
+`LoggingMiddleware` remains outermost over `http.Server`; and the bounded
+throttle cache uses random eviction, so it is not a strict per-target guarantee
+above 1024 active target URLs. Verification after corrections: `gofmt`; focused
+`go test`; `PATH=$HOME/go/bin:$PATH make test` → 8 passed / 0 skipped;
+`git diff --check` clean. Linux runtime only; darwin/arm64 remains
+cross-compile evidence.

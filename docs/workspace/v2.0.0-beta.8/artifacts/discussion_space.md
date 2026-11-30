@@ -12,12 +12,13 @@ questions, and deferred proposals. Decision identifiers are preserved.
   conditional-delete wording is superseded by mandatory `?inc=`.
 - Accepted trade-offs: persistent config vs ephemeral runtime state;
   two-snapshot health reads; unbounded incarnation tombstones.
-- Remaining design questions: objective 7 needs an owner-approved design
-  before implementation. Objective 6 has an authorized minimal design in
-  `implementation_plan.md` and pre-mortem in `audit_report.md` §1z.
+- Remaining design questions: none for objective 7; its pre-mortem/minimal
+  design is recorded and implemented. Objective 6 is integrated; objective 7
+  awaits owner review/verification. Design records remain in
+  `implementation_plan.md` and `audit_report.md` §1z–§1ad.
 - Deferred proposals: `tracker.md` Scope Discoveries.
 
-## DNS loopback enforcement and proxy self-target prevention (authorized 2026-11-30)
+## DNS loopback enforcement and proxy self-target prevention (authorized 2026-11-30; integrated `8cd3a63`)
 
 Owner-authorized objective-6 decisions recorded before implementation:
 
@@ -42,11 +43,27 @@ Owner-authorized objective-6 decisions recorded before implementation:
 - Stopped-daemon doctor must not report a clean preflight when the applicable
   8080 fallback would collide with a configured backend; running-daemon
   doctor continues to trust only reported runtime metadata.
+- Integration status (2026-11-30): objective 6 is integrated into `develop`
+  at `8cd3a63`; owner acceptance QA 27 PASS / 0 FAIL / 0 SKIP; original
+  `2fd0ca2` remains historical provenance. Evidence: `audit_report.md` §1ac.
 
-## Pending approved objectives (scope only)
+## Objective 7 decisions (authorized 2026-11-30; implemented pending owner review)
 
-- Reverse proxy forwarded headers and logging correctness: approved release
-  objective; no detailed design approved yet.
+- Validate the HTTP authority before normalization; malformed authorities get a
+  branded `400`, while routing keeps using the normalized host key.
+- Preserve the validated original authority in `X-Forwarded-Host`; do not
+  invent `X-Forwarded-Port` and do not trust client-supplied forwarding
+  headers. `SetURL` keeps backend `Host` policy.
+- Use `[proxy]` for access summaries; proxy-generated upstream failures are
+  throttled `WARN` diagnostics keyed by target URL, while their per-request
+  access summaries/raw details are `DEBUG`; backend-generated `5xx` responses
+  remain `ERROR`.
+- Track final versus informational response status without fabricating `200`
+  for cancelled/aborted requests, and report hijacked upgrades as neutral `DEBUG`
+  outcomes rather than fabricated `101` statuses.
+- Integration status (2026-11-30): implemented on `feature/devin`; local
+  verification passed; owner review/verification and signed integration remain
+  pending. Evidence: `audit_report.md` §1ad.
 
 ## Approved decisions (live route management)
 

@@ -11,21 +11,20 @@ Release-oriented index for the approved beta.8 scope. The detailed batch designs
 | Health initialization, CLI UX and regression-test strengthening | Chore/improvement | Integrated | `a063319` on `develop`; audit §1s |
 | Runtime listener visibility and daemon-aware diagnostics | Chore/improvement | Integrated | `225b2d9` on `develop`; audit §1t–§1x |
 | Daemon filesystem and detached log hardening | Security | Integrated | `be6d5b6` on `develop`; audit §1l–§1r |
-| DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Implemented; owner verification pending | `feature/devin`; audit §1z–§1aa |
-| Reverse proxy forwarded headers and logging correctness | Bug Fix | Approved; implementation pending | approved scope only; detailed design requires owner approval |
+| DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Integrated | `8cd3a63` on `develop`; audit §1ac |
+| Reverse proxy forwarded headers and logging correctness | Bug Fix | Implemented; verification passed; owner review pending | audit §1ad; `make test` 8/8; owner verification still required |
 
 ## Boundaries and gates
 
 - `feature/devin` → `develop` PR flow; owner squash-merges. Owner-signed integration plus owner local-run verification is the acceptance gate.
-- Objective 6 is authorized for implementation by the owner prompt; objective 7 remains approved scope only until its own design/implementation gate.
+- Objective 6 is integrated into `develop` at `8cd3a63`; objective 7 is implemented on `feature/devin` with local verification passed and remains pending owner review/verification and signed integration.
 - Deferred ideas stay in `tracker.md` Scope Discoveries; the CHANGELOG beta.8 entry and release closeout remain pending.
 
 ## Remaining approved work
 
 1. Final abnormal-case QA for live route management.
-2. Owner review/verification and signed integration for DNS listener binding validation / invalid proxy-target prevention.
-3. Owner-approved design, implementation, verification, and integration for proxy forwarded headers / logging correctness.
-4. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
+2. Owner review/verification and integration for proxy forwarded headers / logging correctness.
+3. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
 
 ---
 
@@ -62,6 +61,35 @@ fallback order, IPC schema, and health semantics are unchanged.
    config comments, tracker, this plan, discussion space, audit report, and
    agent diary. Port 8080 remains a valid backend whenever the proxy listener
    is not actually on 8080; there is no global 8080 reservation.
+
+---
+
+## Objective 7 minimal design (2026-11-30)
+
+Scope: proxy request authority/forwarding metadata and proxy logging accuracy.
+Routing keys, health classification, IPC, DNS answers, dependencies, and
+streaming/upgrade transport behavior stay unchanged.
+
+1. `internal/netutil`: add authority validation separate from `NormalizeHost`.
+   Accept host or bracketed IPv6 literal with optional numeric port 1–65535;
+   reject empty host/port, nonnumeric/zero/out-of-range ports, bare multi-colon
+   IPv6, bracketed IPv4, ambiguous brackets, userinfo/URI separators,
+   percent-encoded/non-ASCII host forms, and control/space characters.
+   Validation does not normalize or resolve names.
+2. `internal/proxy/handler.go`: call authority validation before
+   `NormalizeHost`; keep the normalized key for route/health and carry the
+   validated original authority in context. `Rewrite` keeps `SetURL` +
+   `SetXForwarded`, overrides `X-Forwarded-Host` with the original authority,
+   and deletes untrusted `X-Forwarded-Port`. ErrorHandler keeps ADR-008 abort
+   behavior and health rules, classifies transport failures, emits a throttled
+   WARN diagnostic (raw error only via DEBUG), and marks proxy-generated 502s.
+3. `internal/proxy/middleware.go`: namespace access summaries as `[proxy]`;
+   fix final-status tracking for 1xx/implicit-200/cancelled cases and log
+   hijacked upgrades as neutral `DEBUG` outcomes rather than fabricated `101`;
+   downgrade proxy-generated failure access summaries to `DEBUG` while
+   preserving backend `5xx` `ERROR`; broaden `sanitize` to terminal control
+   characters in untrusted request metadata.
+4. Tests/docs/workspace as listed in `audit_report.md` §1ad.
 
 ---
 # Appendix A — Detailed approved batch designs

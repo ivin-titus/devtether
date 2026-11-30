@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ivin-titus/devtether/internal/health"
@@ -18,9 +20,10 @@ import (
 type contextKey string
 
 const (
-	hostCtxKey   contextKey = "host"
-	targetCtxKey contextKey = "target"
-	genCtxKey    contextKey = "gen"
+	hostCtxKey      contextKey = "host"
+	authorityCtxKey contextKey = "authority"
+	targetCtxKey    contextKey = "target"
+	genCtxKey       contextKey = "gen"
 )
 
 // Handler implements http.Handler. It inspects the Host header,
@@ -33,8 +36,8 @@ type Handler struct {
 	// rp is the shared reverse proxy engine.
 	rp *httputil.ReverseProxy
 
-	// errorLog tracks recently logged backend errors to prevent log spam.
-	// Key: target URL string, Value: last time the error was logged.
+	// errorLog tracks recently logged proxy-generated failures to prevent log
+	// spam. Key: target URL, Value: last log time.
 	errorLog      *throttleCache
 	errorCooldown time.Duration
 }
@@ -59,8 +62,9 @@ func NewHandler(resolver router.Resolver, tracker *health.Tracker) *Handler {
 			if ok {
 				pr.SetURL(target.URL)
 				pr.SetXForwarded()
-				host, _ := pr.In.Context().Value(hostCtxKey).(string)
-				pr.Out.Header.Set("X-Forwarded-Host", host)
+				authority, _ := pr.In.Context().Value(authorityCtxKey).(string)
+				pr.Out.Header.Set("X-Forwarded-Host", authority)
+				pr.Out.Header.Del("X-Forwarded-Port")
 			}
 		},
 		// Any backend response — including HTTP 4xx/5xx — proves the backend
@@ -95,11 +99,12 @@ func NewHandler(resolver router.Resolver, tracker *health.Tracker) *Handler {
 			if ok {
 				inc = target.Incarnation
 			}
+			clientDone := req.Context().Err() != nil
 			// If the incoming request context is already done (client
 			// cancelled or its deadline expired), the transport error —
 			// which may wrap an OpError with Op == "dial" — reflects
 			// client-side termination, not backend unreachability.
-			if req.Context().Err() == nil && netutil.IsDialFailure(err) {
+			if !clientDone && netutil.IsDialFailure(err) {
 				// Only a confirmed dial-stage failure marks the route
 				// offline. Post-connect failures (mid-stream resets,
 				// header timeouts) are inconclusive.
@@ -121,7 +126,12 @@ func NewHandler(resolver router.Resolver, tracker *health.Tracker) *Handler {
 				port = 80 // Fallback generic assumption
 			}
 
-			h.logErrorThrottled(host, targetURL, err)
+			if lrw, ok := w.(interface{ markProxyError() }); ok {
+				lrw.markProxyError()
+			}
+			if !clientDone {
+				h.logErrorThrottled(host, targetURL, proxyErrorCategory(err, false), err)
+			}
 
 			trace := ""
 			if logger.IsVerbose() {
@@ -151,6 +161,18 @@ func NewHandler(resolver router.Resolver, tracker *health.Tracker) *Handler {
 // ServeHTTP routes incoming HTTP requests to the correct backend
 // based on the Host header.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := netutil.ValidateAuthority(r.Host); err != nil {
+		renderErrorPage(w, http.StatusBadRequest, ErrorPageData{
+			StatusCode: http.StatusBadRequest,
+			StatusText: "Bad Request",
+			Message:    "DevTether could not process the request because the Host header was missing or invalid.",
+			Hint: &ErrorHint{
+				Title:   "Invalid Request",
+				Message: "Ensure your HTTP client is sending a valid Host header.",
+			},
+		})
+		return
+	}
 	host := netutil.NormalizeHost(r.Host)
 
 	if host == "" {
@@ -184,6 +206,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := context.WithValue(r.Context(), hostCtxKey, host)
+	ctx = context.WithValue(ctx, authorityCtxKey, r.Host)
 	ctx = context.WithValue(ctx, targetCtxKey, target)
 	// The request is one health-observation operation; its generation is
 	// allocated when it begins so late results cannot clobber newer evidence.
@@ -191,13 +214,47 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.rp.ServeHTTP(w, r.WithContext(ctx))
 }
 
-// logErrorThrottled logs a proxy error at most once per cooldown period
-// per target to prevent log spam when a backend is down.
-func (h *Handler) logErrorThrottled(host, targetURL string, err error) {
-	if h.errorLog.LoggedRecently(targetURL, h.errorCooldown) {
+// proxyErrorCategory returns a short sanitized classification for proxy
+// diagnostics. It deliberately distinguishes dial-stage failures from
+// post-connect and response-header failures without changing health rules.
+func proxyErrorCategory(err error, clientDone bool) string {
+	if clientDone {
+		return "client disconnected"
+	}
+	if netutil.IsDialFailure(err) {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return "connection refused"
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return "dial timeout"
+		}
+		return "connect failed"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		if netErr.Timeout() {
+			return "response timeout"
+		}
+		var opErr *net.OpError
+		if errors.As(err, &opErr) && (opErr.Op == "read" || opErr.Op == "write") {
+			return "backend stream failed"
+		}
+		return "connection failed"
+	}
+	return "request failed"
+}
+
+// logErrorThrottled logs a proxy-generated failure at most once per cooldown
+// period per target to prevent log spam when a backend is down.
+func (h *Handler) logErrorThrottled(host, targetURL, category string, err error) {
+	key := targetURL
+	if h.errorLog.LoggedRecently(key, h.errorCooldown) {
 		return
 	}
-	logger.New("proxy").Debug(fmt.Sprintf("%s → %s", host, targetURL), "error", err)
+	log := logger.New("proxy")
+	log.Warn(fmt.Sprintf("proxy request failed: %s → %s (%s)", host, targetURL, category))
+	log.Debug(fmt.Sprintf("%s → %s", host, targetURL), "error", err)
 }
 
 var logCacheLimit = 1024

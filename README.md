@@ -173,6 +173,10 @@ cannot be verified without a running daemon.
 
 The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only. A route backend cannot target the proxy listener port: static routes are checked against `proxy.port` at config load and against the actual bound port at startup, and live routes are checked against the running daemon's actual proxy port.
 
+### Proxy request handling
+
+The proxy validates the HTTP `Host` authority before routing and returns a branded `400` for malformed values. Routing uses the normalized host key, while the backend receives the original validated authority through `X-Forwarded-Host`; client-supplied `Forwarded`/`X-Forwarded-*` values are not trusted, and `X-Forwarded-Port` is removed. Proxy traffic logs use `[proxy]`: backend-generated `5xx` responses remain `ERROR`; proxy-generated failures emit at most one throttled `WARN` diagnostic per target per cooldown, while their per-request access summaries and raw error details are `DEBUG`/verbose-only.
+
 ### DNS behavior
 
 The embedded DNS server defaults to `127.0.0.1:5335`, accepts only a literal IPv4 loopback bind such as `127.0.0.1:5335` or `127.0.0.1:53` (bracketed forms are rejected), answers only for active `.localhost` routes, and never forwards unrelated queries upstream. An existing route with an unsupported record type returns NODATA; an unknown route returns NXDOMAIN.

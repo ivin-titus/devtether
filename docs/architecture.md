@@ -101,9 +101,10 @@ Route backends cannot target the proxy listener: config validation rejects a sta
 
 ```text
 HTTP request
-  → normalize Host
+  → validate Host authority
+  → normalize Host for route lookup
   → exact route lookup
-  → inject resolved Target into context
+  → inject resolved Target and original authority into context
   → sanitize forwarding headers
   → httputil.ReverseProxy
   → loopback backend
@@ -111,7 +112,9 @@ HTTP request
 
 The proxy supports WebSocket upgrades and streaming workloads. Fixed `ReadTimeout`/`WriteTimeout` values are intentionally omitted per ADR-008; `ReadHeaderTimeout` and `IdleTimeout` remain enforced.
 
-The proxy keeps a bounded error-log throttle cache. It stores cooldown timestamps and uses random map eviction when its capacity limit is reached; it is not an LRU/TTL cache.
+The routing key is normalized, but forwarding metadata preserves the validated original authority: `X-Forwarded-Host` carries the original `Host` value (including any explicit port), while `X-Forwarded-Port` is removed because DevTether does not assign one. Client-supplied `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, and `X-Forwarded-Port` values are not trusted; `SetURL` still controls the backend `Host` header policy.
+
+The proxy keeps a bounded error-log throttle cache keyed by target URL. It stores cooldown timestamps and uses random map eviction when its capacity limit is reached; it is not an LRU/TTL cache. Proxy traffic logs use `[proxy]`; proxy-generated upstream failures emit at most one throttled `WARN` diagnostic per target per cooldown, their per-request access summaries are `DEBUG`, backend-generated `5xx` responses remain `ERROR`, and hijacked upgrades emit a neutral `DEBUG` outcome rather than a fabricated final status.
 
 ## 5. Current Router
 

@@ -2,6 +2,49 @@
 
 Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
 
+## 2026-11-30 — Objective 7 focused corrections after owner preliminary review (Devin: model not recorded)
+
+- Applied the owner-requested corrections before amending the objective-7 handover:
+  proxy-generated failure access summaries are `DEBUG` with one throttled `WARN`
+  diagnostic per target URL/cooldown; backend-generated `5xx` remain `ERROR`;
+  hijacked upgrades log a neutral `DEBUG` `→ hijacked` outcome instead of a
+  fabricated `101`; `ValidateAuthority` rejects percent-encoded/non-ASCII host
+  forms; `sanitize` covers method/host/path/query metadata.
+- Added regression coverage for bounded default-mode output, deterministic
+  shared-target throttle behavior, backend `5xx` `ERROR`, verbose visibility,
+  sanitization, implicit final `200`, no-final-response no-summary, and neutral
+  hijack reporting; retained failed-upgrade/streaming/health contracts.
+- Independent post-correction review `db27403243d5477697a76215de8ca979` returned
+  sound-with-conditions with no product-code defects; its test-coverage
+  conditions were addressed. Verification: `gofmt`, focused `go test`,
+  `PATH=$HOME/go/bin:$PATH make test` 8 passed / 0 skipped, `git diff --check`.
+  Evidence: `audit_report.md` §1ae.
+
+## 2026-11-30 — Objective 7 forwarded headers + proxy logging implemented (Devin: model not recorded)
+
+- Implemented beta.8 objective 7 on `feature/devin` baseline `8cd3a63`:
+  `netutil.ValidateAuthority` rejects malformed HTTP authorities before
+  normalization; proxy forwarding preserves the validated original authority in
+  `X-Forwarded-Host`, removes untrusted `X-Forwarded-Port`, and keeps `SetURL`
+  backend `Host` policy; proxy access summaries moved from `[access]` to
+  `[proxy]`; proxy-generated backend failures emit throttled WARN diagnostics
+  keyed by route host + target URL while backend-generated 5xx remain ERROR;
+  response-state logging handles 1xx/final/implicit-200/cancelled/hijacked-101
+  cases without fabricating success; `sanitize` strips terminal controls.
+- Independent pre-mortem `456f86fd7e87426ca8ac24bd4e3c4575` returned
+  sound-with-conditions; post-implementation review
+  `7f6fc038667a4e6cac58b3b8fe0c753c` returned sound with no confirmed defects.
+  The reviewer noted `ValidateAuthority` is intentionally narrower than full RFC
+  authority grammar for `.localhost` routing scope.
+- Verification: `gofmt`, focused regressions, `go test -race -count=1 ./...`,
+  `go vet ./...`, `go mod verify`, `git diff --check`, and `make test` 8 passed /
+  0 skipped with CI-pinned `golangci-lint` v2.15.0 and `govulncheck` v1.7.0.
+  Linux runtime only; darwin/arm64 remains cross-compile evidence. Evidence:
+  `audit_report.md` §1ad.
+- Committed and pushed as one objective-7 handover commit for owner review;
+  owner verification and signed integration remain pending. Beta.8 remains
+  open; no PR/merge/release/closeout.
+
 ## 2026-11-30 — Objective 6 owner-requested correction pass (Devin: model not recorded)
 
 - Applied only the owner's focused corrections to the objective-6 implementation:

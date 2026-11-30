@@ -109,7 +109,9 @@ Routes can also be managed at runtime: `devtether routes add` creates an ephemer
 - There is no OS-assigned `:0` fallback.
 - Backend targets are loopback-only.
 - Static backends are rejected when their port equals the configured `proxy.port`, and startup re-checks them against the actual bound proxy port; live backends are rejected when their port equals the running daemon's actual bound proxy port. Port `8080` remains valid when the proxy is not actually listening there.
-- Host validation is strict.
+- Host validation is strict: the HTTP authority is validated before normalization, malformed authorities receive a branded `400`, routing uses the normalized host key, and the original validated authority is preserved for forwarding metadata.
+- Client-supplied forwarding headers are not trusted; the proxy derives forwarding values and removes `X-Forwarded-Port` rather than inventing one.
+- Proxy access summaries use `[proxy]`; backend-generated `5xx` responses remain `ERROR`, while proxy-generated upstream failures are throttled `WARN` diagnostics keyed by target URL with per-request summaries/raw details limited to `DEBUG`.
 - WebSocket and streaming-style connections are supported without fixed request read/write deadlines.
 
 ### Daemon and CLI

@@ -43,24 +43,24 @@
   *Status:* **Integrated into `develop` via owner-signed consolidated commit `be6d5b6` (2026-11-12); CI and CodeQL green on that commit. Per the acceptance convention (`docs/workspace/README.md` §2), the owner-signed integration is the acceptance gate and it has passed.** Unsigned slice SHAs are unreachable historical provenance only.
   *Description:* Detached daemon log safe-open plus runtime-directory isolation and secure resolution; shared by daemon writes, startup-error reads, and `devtether logs`. Evidence: `audit_report.md` §1l–§1r.
 
-- [ ] **[Bug Fix] DNS loopback enforcement and invalid proxy-target prevention (security)**
+- [x] **[Bug Fix] DNS loopback enforcement and invalid proxy-target prevention (security)**
   *Assignee:* `@ivin-titus (via Devin: model not recorded)`
   *Priority:* High
-  *Status:* **Implemented and verified on `feature/devin`, including the owner-requested correction pass; owner verification and signed integration pending.** Baseline reconciled to `c5f8a24`; pre-mortem/minimal plan in `audit_report.md` §1z and `implementation_plan.md`; implementation/verification/independent review in `audit_report.md` §1aa; correction pass in §1ab.
+  *Status:* **Integrated into `develop` via owner-signed consolidated commit `8cd3a63` (`fix(security): enforce DNS bindings and prevent proxy self-targets`).** Owner acceptance QA: 27 PASS / 0 FAIL / 0 SKIP; previous agent-side `make test`: 8 passed, 0 skipped; Linux runtime verification completed. Original owner-tested implementation `2fd0ca2` is historical provenance: unsigned, with the same tree and patch as `8cd3a63` against common parent `c5f8a24`; GitHub reports the `8cd3a63` signature valid and CI 5 passed / 0 failed. Evidence: `audit_report.md` §1ac.
   *Description:* Validate DNS listener binding as literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1–65535, reject static/live backends that target the configured or actually bound proxy listener, and keep stopped-daemon doctor preflight truthful. No DNS answer/resolution change.
 
 - [ ] **[Bug Fix] Reverse proxy forwarded headers and logging correctness**
-  *Assignee:* TBD
+  *Assignee:* `@ivin-titus (via Devin: model not recorded)`
   *Priority:* Medium
-  *Status:* **Approved release scope; implementation pending.** Record approved scope only; do not treat as designed or implemented.
-  *Description:* Approved beta.8 objective: correct reverse-proxy forwarded-header handling and logging accuracy. Detailed design and test matrix require owner approval before implementation.
+  *Status:* **Implemented on `feature/devin` with focused owner-review corrections; local verification passed (`make test` 8 passed / 0 skipped). Awaiting owner review/verification and signed integration; beta.8 remains open.**
+  *Description:* Correct reverse-proxy forwarded-header handling and logging accuracy. Evidence: `audit_report.md` §1ad–§1ae.
 
 ### Supporting tasks
 
 - [x] **[Docs] Workspace reconciliation, documentation consistency and AI attribution**
   *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
   *Priority:* Medium
-  *Status:* **Integrated into `develop` at `8afbf75` (`docs(workspace): reconcile beta.8 release workspace`).** Beta.8 remains open for objectives 6 and 7.
+  *Status:* **Integrated into `develop` at `8afbf75` (`docs(workspace): reconcile beta.8 release workspace`).** Beta.8 remains open for objective 7 and final release gates.
   *Description:* Reconciled this tracker and the beta.8 artifacts to the seven-objective release scope, recorded the latest owner verification, corrected AI-attribution gaps without inventing history, organized plan/discussion/audit/diary, and performed a lightweight permanent-docs consistency check.
 
 - [x] **[Chore] Dependency maintenance: Dependabot Go modules and Actions targeting**
@@ -73,7 +73,7 @@
   *Assignee:* TBD
   *Priority:* High
   *Status:* **Pending.** Includes live-route abnormal-case QA and any remaining owner local-run verification before release closeout.
-  *Description:* Final QA gate for beta.8 after objectives 6 and 7 are implemented, verified, owner-accepted, and integrated as required.
+  *Description:* Final QA gate for beta.8 after objective 7 is implemented, verified, owner-accepted, and integrated as required.
 
 - [ ] **[Docs] Beta.8 CHANGELOG entry and release closeout**
   *Assignee:* TBD
@@ -91,11 +91,11 @@
 - [ ] **[Bug] Daemon IPC socket-loss recovery (D-1)** *(confirmed still applicable 2026-11-28)* — deleting the IPC socket while the daemon runs leaves it alive but unreachable: the daemon binds the socket once in `Server.Listen` (`internal/daemon/daemon.go`) and never re-creates it; clients resolving `SocketPath()` then find no file and report "not running". `CleanStaleSocket`'s PID guard correctly refuses cleanup while the daemon lives, and `down` itself requires IPC — recovery is a manual process kill. Previously identified as non-blocking for the security integration; deferred pending owner prioritization. No recovery mechanism implemented or approved.
 
 ## Baseline & Provenance
-- Verified 2026-11-30 objective-6 baseline: `origin/develop` = `origin/feature/devin` = `c5f8a24ba6f4fa9b47cc7ec22455f5966022dd86`. `origin/main` remains an ancestor of `origin/develop`.
-- Integrated beta.8 commits now reachable from both `origin/develop` and `origin/feature/devin`: `a063319` (probe-on-add/CLI UX), `225b2d9` (runtime listeners/daemon-aware diagnostics), `8afbf75` (workspace reconciliation), and `c5f8a24` (dependency maintenance/Dependabot targeting). Earlier slice SHAs remain historical provenance where superseded.
+- Verified 2026-11-30 objective-6 integration: `origin/develop` = `origin/feature/devin` = `8cd3a6330bfbe615ce81b12fefd3468874ac346f`. `origin/main` remains an ancestor of `origin/develop`.
+- Integrated beta.8 commits now reachable from both `origin/develop` and `origin/feature/devin`: `a063319` (probe-on-add/CLI UX), `225b2d9` (runtime listeners/daemon-aware diagnostics), `8afbf75` (workspace reconciliation), `c5f8a24` (dependency maintenance/Dependabot targeting), and `8cd3a63` (DNS binding/proxy-target prevention). Earlier slice SHAs, including owner-tested `2fd0ca2`, remain historical provenance where superseded or unreferenced.
 - Pre-reconciliation baseline: `origin/develop` = `be6d5b68b1704ba56e88643925094b9748c9a89f` (`be6d5b6`, owner-signed security integration). Pre-reconciliation `origin/feature/devin` = `feature/devin` = `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f` (`b5c6e36`), the verified baseline tip; it is not the current HEAD after the beta.8 workspace reconciliation docs commit. Before that docs commit, `feature/devin` was five commits ahead of `origin/develop`: `3545393` (baseline docs), `58cadbb` (probe-on-add), `bd1fa4f` (owner-verification docs), `00bfa19` (runtime diagnostics), `b5c6e36` (doctor UX polish).
 - `be6d5b6` consolidates the six unsigned `feature/devin` commits (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`) and supersedes earlier integration commits `0d9b145`/`9e1e86f`; those SHAs are unreachable in current history and retained as provenance only.
-- `origin/main` is an ancestor of `origin/develop`; `develop` = `main` + owner-signed commits including `2b6a75f` (proxy tests/deps, PR #14), `6fac500` (on-demand route health, PR #15), `f897117` (live route management squash), and `be6d5b6` (filesystem security hardening).
+- `origin/main` is an ancestor of `origin/develop`; `develop` = `main` + owner-signed commits including `2b6a75f` (proxy tests/deps, PR #14), `6fac500` (on-demand route health, PR #15), `f897117` (live route management squash), `be6d5b6` (filesystem security hardening), and `8cd3a63` (DNS binding/proxy-target prevention).
 - Branch flow: `feature/devin` → PR into `develop`; owner squash-merges; never merge. Owner-signed merge into `develop` plus owner local-run verification is the acceptance gate.
 
 ## Canonical references

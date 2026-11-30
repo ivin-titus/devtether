@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"bufio"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ivin-titus/devtether/internal/logger"
 )
@@ -16,16 +19,22 @@ type loggingResponseWriter struct {
 	statusCode   int
 	bytesWritten int
 	wroteHeader  bool
+	proxyError   bool
+	hijacked     bool
 }
 
 func newLoggingResponseWriter(w http.ResponseWriter) *loggingResponseWriter {
-	return &loggingResponseWriter{
-		ResponseWriter: w,
-		statusCode:     http.StatusOK, // default if WriteHeader is not called
-	}
+	return &loggingResponseWriter{ResponseWriter: w}
 }
 
 func (lrw *loggingResponseWriter) WriteHeader(code int) {
+	if code >= 100 && code <= 199 && code != http.StatusSwitchingProtocols {
+		if lrw.wroteHeader {
+			return
+		}
+		lrw.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if lrw.wroteHeader {
 		return
 	}
@@ -56,12 +65,36 @@ func (lrw *loggingResponseWriter) Unwrap() http.ResponseWriter {
 	return lrw.ResponseWriter
 }
 
-// sanitize prevents CRLF log injection by stripping carriage returns and newlines
-// from untrusted user input before it is embedded in log messages.
+// Hijack delegates to the underlying writer. A successful hijack means the
+// connection is owned by the protocol handler, not that the 101 handshake has
+// been written and flushed; keep the outcome neutral for access logging.
+func (lrw *loggingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := lrw.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	conn, brw, err := hj.Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	lrw.wroteHeader = true
+	lrw.hijacked = true
+	return conn, brw, nil
+}
+
+func (lrw *loggingResponseWriter) markProxyError() {
+	lrw.proxyError = true
+}
+
+// sanitize removes terminal control characters from untrusted user input
+// before it is embedded in single-line log messages.
 func sanitize(s string) string {
-	s = strings.ReplaceAll(s, "\n", "")
-	s = strings.ReplaceAll(s, "\r", "")
-	return s
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // LoggingMiddleware wraps an http.Handler to provide access logging.
@@ -74,16 +107,27 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(lrw, r)
 
 		duration := time.Since(start).Milliseconds()
-
+		cleanMethod := sanitize(r.Method)
 		cleanHost := sanitize(r.Host)
 		cleanPath := sanitize(r.URL.Path)
 		if r.URL.RawQuery != "" {
 			cleanPath += "?" + sanitize(r.URL.RawQuery)
 		}
 
-		// Filter websocket/HMR noise.
+		if lrw.statusCode == 0 {
+			if !lrw.hijacked {
+				return
+			}
+			logger.New("proxy").Debug(fmt.Sprintf("%s %s%s → hijacked (%dms)", cleanMethod, cleanHost, cleanPath, duration))
+			return
+		}
+
+		// Proxy-generated failures already have one throttled WARN diagnostic;
+		// keep their per-request summaries out of default-mode output.
 		logLvl := "INFO"
-		if lrw.statusCode >= 500 {
+		if lrw.proxyError {
+			logLvl = "DEBUG"
+		} else if lrw.statusCode >= 500 {
 			logLvl = "ERROR"
 		} else if lrw.statusCode >= 400 {
 			logLvl = "WARN"
@@ -96,9 +140,9 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		// Emit: [access] GET api.localhost/v1 → 200 OK (45ms)
+		// Emit: [proxy] GET api.localhost/v1 → 200 OK (45ms)
 		msg := fmt.Sprintf("%s %s%s → %d %s (%dms)",
-			r.Method,
+			cleanMethod,
 			cleanHost,
 			cleanPath,
 			lrw.statusCode,
@@ -106,7 +150,7 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 			duration,
 		)
 
-		accessLog := logger.New("access")
+		accessLog := logger.New("proxy")
 		switch logLvl {
 		case "DEBUG":
 			accessLog.Debug(msg)

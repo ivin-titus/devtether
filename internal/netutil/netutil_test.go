@@ -55,3 +55,45 @@ func TestNormalizeHost(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAuthority(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr bool
+	}{
+		{"empty", "", true},
+		{"host only", "app.localhost", false},
+		{"uppercase trailing dot", "APP.LOCALHOST.", false},
+		{"explicit port", "app.localhost:8080", false},
+		{"explicit default port", "app.localhost:80", false},
+		{"leading zero port", "app.localhost:080", false},
+		{"bracketed ipv6", "[::1]", false},
+		{"bracketed ipv6 port", "[::1]:8080", false},
+		{"unregistered well-formed", "example.com:8443", false},
+		{"percent-encoded host", "app%2elocalhost", true},
+		{"non-ascii host", "app.localhöst", true},
+		{"nonnumeric port", "app.localhost:abc", true},
+		{"empty port", "app.localhost:", true},
+		{"zero port", "app.localhost:0", true},
+		{"out of range port", "app.localhost:65536", true},
+		{"multiple ports", "app.localhost:80:80", true},
+		{"bare ipv6", "::1", true},
+		{"missing closing bracket", "[::1", true},
+		{"junk after bracket", "[::1]x", true},
+		{"bracketed ipv4", "[127.0.0.1]", true},
+		{"empty host", ":8080", true},
+		{"userinfo separator", "user@app.localhost", true},
+		{"path separator", "app.localhost/path", true},
+		{"space", "app local host", true},
+		{"control", "app.localhost\x7f", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateAuthority(tt.input)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ValidateAuthority(%q) error = %v; wantErr %v", tt.input, err, tt.wantErr)
+			}
+		})
+	}
+}
