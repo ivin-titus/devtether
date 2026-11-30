@@ -127,7 +127,11 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		printDoctorListeners(out, probe.status, &passed, &warnings)
 		doctorRunningDNSCheck(cmd.Context(), out, probe.status, &passed, &warnings, &failed)
 	case doctorDaemonStopped:
-		checkProxyPortStopped(out, proxyPort, hasSetcap, &passed, &warnings, &failed)
+		var routes map[string]int
+		if cfg != nil {
+			routes = cfg.Routes
+		}
+		checkProxyPortStopped(out, proxyPort, routes, hasSetcap, &passed, &warnings, &failed)
 		checkDNSBindStopped(out, cfg, &passed, &failed)
 		doctorStoppedDNSCheck(cmd.Context(), out, cfg, &warnings)
 		checkStaleSocket(out, probe.err, &passed, &warnings)
@@ -343,7 +347,7 @@ func firstLocalhostRoute(routes []daemon.RouteResponse) string {
 
 // checkProxyPortStopped verifies the configured port, then the fallback port
 // only for the recoverable failures that trigger proxy fallback.
-func checkProxyPortStopped(out io.Writer, port int, hasSetcap bool, passed, warnings, failed *int) {
+func checkProxyPortStopped(out io.Writer, port int, routes map[string]int, hasSetcap bool, passed, warnings, failed *int) {
 	name := fmt.Sprintf("Port %d", port)
 	ln, err := listenTCP(port)
 	if err == nil {
@@ -378,6 +382,11 @@ func checkProxyPortStopped(out io.Writer, port int, hasSetcap bool, passed, warn
 	fallbackLn, fallbackErr := listenTCP(proxy.FallbackPort)
 	if fallbackErr == nil {
 		_ = fallbackLn.Close()
+		if domain := fallbackRouteConflict(routes, proxy.FallbackPort); domain != "" {
+			printCheck(out, false, name, fmt.Sprintf("%s; fallback port %d is used by configured route %q and cannot be the proxy listener", detail, proxy.FallbackPort, domain))
+			*failed++
+			return
+		}
 		printWarn(out, name, fmt.Sprintf("%s; DevTether will use 127.0.0.1:%d", detail, proxy.FallbackPort))
 		*warnings++
 		return
@@ -389,6 +398,20 @@ func checkProxyPortStopped(out io.Writer, port int, hasSetcap bool, passed, warn
 func listenTCP(port int) (net.Listener, error) {
 	var lc net.ListenConfig
 	return lc.Listen(context.Background(), "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+}
+
+func fallbackRouteConflict(routes map[string]int, port int) string {
+	var domains []string
+	for domain, backendPort := range routes {
+		if backendPort == port {
+			domains = append(domains, domain)
+		}
+	}
+	if len(domains) == 0 {
+		return ""
+	}
+	sort.Strings(domains)
+	return domains[0]
 }
 
 func checkDNSBindStopped(out io.Writer, cfg *config.Config, passed, failed *int) {

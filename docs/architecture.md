@@ -63,6 +63,7 @@ The DNS server is embedded in the main binary.
 ### Contract
 
 - Default bind: `127.0.0.1:5335`.
+- `dns.bind` must be literal IPv4 loopback `127.0.0.1:<port>` with a numeric port from 1 to 65535; omitted/empty values use the default. Hostnames, IPv6, wildcards, blank hosts, bracketed forms, malformed addresses, service names, and port zero are rejected without hostname resolution.
 - Managed namespace: `.localhost`.
 - No upstream forwarding.
 - Only routes that exist in the router are managed.
@@ -93,6 +94,8 @@ The current data plane is an HTTP reverse proxy.
 4. There is no random or OS-assigned `:0` fallback.
 
 Both configured and fallback listeners remain loopback-only.
+
+Route backends cannot target the proxy listener: config validation rejects a static backend port equal to `proxy.port`; startup re-checks static routes against the actual bound port after any fallback; and live route creation rejects the daemon's actual bound proxy port before router/tracker mutation or health probing. Port `8080` remains a valid backend whenever the proxy is not actually listening there.
 
 ### Request behavior
 
@@ -139,7 +142,7 @@ Current endpoints:
 | POST | `/routes/check` | Probe every active route's backend and return structured results |
 | POST | `/shutdown` | Request graceful shutdown using the daemon nonce |
 
-The current API does not support configuration-file writes or YAML hot reload; runtime route mutation is memory-only and never persists to `devtether.yaml`.
+The current API does not support configuration-file writes or YAML hot reload; runtime route mutation is memory-only and never persists to `devtether.yaml`. Static and live route backends are rejected when they would target the running proxy listener's actual bound port.
 
 `/status` listener fields are immutable startup metadata: the daemon creates its IPC server only after the DNS and proxy binds succeed, then reports the actual bound addresses, the configured proxy port, and the classified fallback reason. Clients must treat absent listener fields as unknown rather than as proof that a listener is available.
 

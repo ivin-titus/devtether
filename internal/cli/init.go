@@ -178,6 +178,7 @@ func buildConfig(a initAnswers) string {
 	b.WriteString("# Uncomment the optional sections below as needed.\n")
 	b.WriteString("# Docs: https://github.com/ivin-titus/devtether\n\n")
 	b.WriteString("# Routes: map a domain to the local port your service listens on.\n")
+	b.WriteString("# Backend ports must not target the proxy listener port.\n")
 	b.WriteString("routes:\n")
 	b.WriteString("  # myapp.localhost: 3000\n")
 	b.WriteString("  # api.localhost: 8000\n")
@@ -197,13 +198,13 @@ func buildConfig(a initAnswers) string {
 
 	// Reverse proxy.
 	b.WriteString("\n# proxy:\n")
-	b.WriteString("#   port: 80             # Proxy port (binding 80 needs root or setcap)\n")
+	b.WriteString("#   port: 80             # Proxy listener port (binding 80 needs root or setcap)\n")
 	b.WriteString("#   timeouts:\n")
 	b.WriteString("#     idle: 120s         # Idle keep-alive timeout\n")
 
 	// DNS resolver.
 	b.WriteString("\n# dns:\n")
-	b.WriteString("#   bind: \"127.0.0.1:5335\"  # Safe unprivileged default; fully customizable\n")
+	b.WriteString("#   bind: \"127.0.0.1:5335\"  # Literal IPv4 loopback bind; numeric port 1-65535\n")
 
 	return b.String()
 }

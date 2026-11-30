@@ -52,6 +52,8 @@ failure → startup fails
 
 There is no random or OS-assigned `:0` fallback.
 
+A route backend cannot use the proxy listener port. Static routes are rejected at config load when their backend port equals `proxy.port`; startup re-checks them against the actual bound port, which matters when fallback moves the listener to `127.0.0.1:8080`. Live routes added to a running daemon are rejected when their backend port equals the daemon's actual bound proxy port. Port `8080` is not globally reserved: a backend may use it whenever the proxy listener is elsewhere.
+
 Therefore, privileges are required to keep a privileged configured port; they are not necessarily required for DevTether to start if the 8080 fallback is available.
 
 ## 2. DNS Port
@@ -70,6 +72,8 @@ dns:
 ```
 
 The embedded DNS server uses that exact address and port. It does not silently switch to another DNS port.
+
+`dns.bind` must be the literal IPv4 loopback form `127.0.0.1:<port>` with a decimal port from 1 to 65535. Omitted or empty `dns.bind` uses the default `127.0.0.1:5335`. Wildcards, blank hosts, non-loopback addresses, hostnames such as `localhost`, IPv6 such as `::1`, bracketed forms such as `[127.0.0.1]:5335`, malformed addresses, service-name ports, port zero, and out-of-range ports are rejected; hostnames are not resolved to decide whether they are loopback.
 
 ### Resolver alignment
 
@@ -103,8 +107,9 @@ Ownership is checked against the invoking user's real UID. If the log directory 
 
 ## 4. Keep the DNS and Proxy Boundaries Separate
 
-- `proxy.port` controls the HTTP reverse proxy.
-- `dns.bind` controls the embedded DNS listener.
-- Changing one does not automatically change the other.
+- `proxy.port` controls the HTTP reverse proxy listener.
+- Route backend ports must not target the proxy listener's configured or actual bound port.
+- `dns.bind` controls the embedded DNS listener and accepts only literal IPv4 loopback with an explicit numeric port.
+- Changing one does not automatically change the others.
 
 Port changes are deliberately explicit so the daemon's behavior stays predictable.

@@ -95,6 +95,7 @@ Routes can also be managed at runtime: `devtether routes add` creates an ephemer
 ### Embedded DNS
 
 - Default bind: `127.0.0.1:5335`.
+- `dns.bind` is limited to literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1–65535. Bracketed forms are rejected.
 - Route-aware: only configured routes receive an address.
 - A records for configured routes resolve to `127.0.0.1`.
 - Unsupported qtypes for an existing route return NODATA.
@@ -107,6 +108,7 @@ Routes can also be managed at runtime: `devtether routes add` creates an ephemer
 - On permission/address-in-use failure, the proxy falls back to `127.0.0.1:8080`.
 - There is no OS-assigned `:0` fallback.
 - Backend targets are loopback-only.
+- Static backends are rejected when their port equals the configured `proxy.port`, and startup re-checks them against the actual bound proxy port; live backends are rejected when their port equals the running daemon's actual bound proxy port. Port `8080` remains valid when the proxy is not actually listening there.
 - Host validation is strict.
 - WebSocket and streaming-style connections are supported without fixed request read/write deadlines.
 

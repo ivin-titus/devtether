@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,6 +170,9 @@ func (c *Config) validate() error {
 	if err := c.validateProxy(); err != nil {
 		return err
 	}
+	if err := c.validateProxyTargets(); err != nil {
+		return err
+	}
 	return c.validateDNS()
 }
 
@@ -208,6 +214,16 @@ func ValidateRoute(domain string, port int) error {
 	}
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port %d for domain '%s' is out of valid range (1-65535)", port, domain)
+	}
+	return nil
+}
+
+// ValidateProxyTarget rejects a route backend that would target DevTether's
+// own proxy listener. proxyPort is the listener port that will actually serve
+// proxy traffic, which may differ from proxy.port after fallback.
+func ValidateProxyTarget(domain string, backendPort, proxyPort int) error {
+	if backendPort == proxyPort {
+		return fmt.Errorf("route %q cannot use backend port %d because it targets the DevTether proxy listener on port %d; choose a different backend port", domain, backendPort, proxyPort)
 	}
 	return nil
 }
@@ -259,8 +275,52 @@ func (c *Config) validateProxy() error {
 	return nil
 }
 
+// validateProxyTargets rejects static routes that would point back at the
+// configured proxy listener. The actual-bound re-check happens after bind
+// because proxy.port may fall back to 127.0.0.1:8080.
+func (c *Config) validateProxyTargets() error {
+	domains := make([]string, 0, len(c.Routes))
+	for domain := range c.Routes {
+		domains = append(domains, domain)
+	}
+	sort.Strings(domains)
+	for _, domain := range domains {
+		if err := ValidateProxyTarget(domain, c.Routes[domain], c.Proxy.Port); err != nil {
+			return fmt.Errorf("routes: %w", err)
+		}
+	}
+	return nil
+}
+
+// ValidateDNSBind checks the DNS listener bind address. The supported form is
+// exactly literal IPv4 loopback with an explicit numeric port; hostnames are
+// never resolved to decide whether they are loopback.
+func ValidateDNSBind(bind string) error {
+	if strings.HasPrefix(bind, "[") {
+		return fmt.Errorf("must be a literal IPv4 loopback address with an explicit numeric port (127.0.0.1:<port>); got %q", bind)
+	}
+	host, portStr, err := net.SplitHostPort(bind)
+	if err != nil {
+		return fmt.Errorf("must be a literal IPv4 loopback address with an explicit numeric port (127.0.0.1:<port>); got %q", bind)
+	}
+	if host != "127.0.0.1" {
+		return fmt.Errorf("host %q is not literal IPv4 loopback 127.0.0.1", host)
+	}
+	port, err := strconv.ParseUint(portStr, 10, 64)
+	if err != nil {
+		return fmt.Errorf("port %q must be a decimal number", portStr)
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("port %d is out of valid range (1-65535)", port)
+	}
+	return nil
+}
+
 // validateDNS checks DNS configuration values.
 func (c *Config) validateDNS() error {
+	if err := ValidateDNSBind(c.DNS.Bind); err != nil {
+		return fmt.Errorf("dns.bind: %w", err)
+	}
 	return nil
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -12,9 +13,12 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ivin-titus/devtether/internal/config"
+	"github.com/ivin-titus/devtether/internal/daemon"
 	"github.com/ivin-titus/devtether/internal/proxy"
+	"github.com/ivin-titus/devtether/internal/router"
 	"github.com/spf13/cobra"
 )
 
@@ -158,7 +162,7 @@ func TestCheckProxyPort(t *testing.T) {
 	defer func() { _ = fallbackLn.Close() }()
 
 	var passed, warnings, failed int
-	checkProxyPortStopped(io.Discard, proxy.FallbackPort, false, &passed, &warnings, &failed)
+	checkProxyPortStopped(io.Discard, proxy.FallbackPort, nil, false, &passed, &warnings, &failed)
 	if failed != 1 {
 		t.Errorf("expected 1 failure for occupied fallback port, got %d", failed)
 	}
@@ -188,7 +192,7 @@ func TestCheckProxyPortFallbackWarning(t *testing.T) {
 	_ = fallbackLn.Close()
 
 	var passed, warnings, failed int
-	checkProxyPortStopped(io.Discard, occupiedPort, false, &passed, &warnings, &failed)
+	checkProxyPortStopped(io.Discard, occupiedPort, nil, false, &passed, &warnings, &failed)
 	if warnings != 1 {
 		t.Errorf("expected 1 warning for occupied port with free fallback, got %d", warnings)
 	}
@@ -697,4 +701,109 @@ func TestLastStartupError(t *testing.T) {
 			t.Errorf("lastStartupError() = %q, want %q", got, "tail crash")
 		}
 	})
+}
+
+func TestValidateBoundProxyTargets(t *testing.T) {
+	e := router.NewEngine()
+	if _, err := e.AddRoute("app.localhost", "static", proxy.FallbackPort, router.RouteStatic); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateBoundProxyTargets(e, proxy.FallbackPort); err == nil || !strings.Contains(err.Error(), "app.localhost") {
+		t.Fatalf("expected actual-bound conflict, got %v", err)
+	}
+	if err := validateBoundProxyTargets(e, config.DefaultProxyPort); err != nil {
+		t.Fatalf("8080 backend must be allowed when proxy is on %d: %v", config.DefaultProxyPort, err)
+	}
+}
+
+func TestCheckProxyPortFallbackRouteConflict(t *testing.T) {
+	occupiedLn, err := listenTCP(0)
+	if err != nil {
+		t.Fatalf("failed to bind ephemeral port: %v", err)
+	}
+	defer func() { _ = occupiedLn.Close() }()
+	occupiedPort := occupiedLn.Addr().(*net.TCPAddr).Port
+	fallbackLn, err := listenTCP(proxy.FallbackPort)
+	if err != nil {
+		t.Skipf("fallback port %d unavailable: %v", proxy.FallbackPort, err)
+	}
+	_ = fallbackLn.Close()
+
+	var passed, warnings, failed int
+	routes := map[string]int{"app.localhost": proxy.FallbackPort}
+	checkProxyPortStopped(io.Discard, occupiedPort, routes, false, &passed, &warnings, &failed)
+	if failed != 1 || warnings != 0 {
+		t.Fatalf("fallback route conflict: passed=%d warnings=%d failed=%d", passed, warnings, failed)
+	}
+
+	passed, warnings, failed = 0, 0, 0
+	checkProxyPortStopped(io.Discard, occupiedPort, nil, false, &passed, &warnings, &failed)
+	if warnings != 1 || failed != 0 {
+		t.Fatalf("fallback without route conflict: passed=%d warnings=%d failed=%d", passed, warnings, failed)
+	}
+}
+
+func TestRunUpRejectsFallbackProxyTargetBeforeServing(t *testing.T) {
+	shortRuntimeDir(t)
+	t.Setenv("NO_COLOR", "1")
+
+	occupiedLn, err := listenTCP(0)
+	if err != nil {
+		t.Fatalf("failed to bind occupied proxy port: %v", err)
+	}
+	defer func() { _ = occupiedLn.Close() }()
+	occupiedPort := occupiedLn.Addr().(*net.TCPAddr).Port
+	if occupiedPort == proxy.FallbackPort {
+		t.Skipf("ephemeral occupied port collided with fallback port %d", proxy.FallbackPort)
+	}
+	fallbackLn, err := listenTCP(proxy.FallbackPort)
+	if err != nil {
+		t.Skipf("fallback port %d unavailable: %v", proxy.FallbackPort, err)
+	}
+	_ = fallbackLn.Close()
+
+	dnsPort := reserveUDPPort(t)
+	cfgPath := filepath.Join(t.TempDir(), "devtether.yaml")
+	cfgYAML := fmt.Sprintf("proxy:\n  port: %d\ndns:\n  bind: \"127.0.0.1:%d\"\nroutes:\n  app.localhost: %d\n", occupiedPort, dnsPort, proxy.FallbackPort)
+	if writeErr := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	oldConfigPath := configPath
+	configPath = cfgPath
+	defer func() { configPath = oldConfigPath }()
+
+	cmd := &cobra.Command{}
+	cmd.Flags().BoolP("detach", "d", false, "")
+	cmd.Flags().Bool("verbose", false, "")
+	errCh := make(chan error, 1)
+	go func() { errCh <- runUp(cmd, nil) }()
+	select {
+	case err = <-errCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("runUp did not return after expected proxy-target rejection")
+	}
+	if err == nil || !strings.Contains(err.Error(), "fatal proxy target conflict") || !strings.Contains(err.Error(), "app.localhost") {
+		t.Fatalf("runUp error = %v, want fallback proxy-target conflict", err)
+	}
+
+	ln, err := listenTCP(proxy.FallbackPort)
+	if err != nil {
+		t.Fatalf("fallback port still held after rejected startup: %v", err)
+	}
+	_ = ln.Close()
+	udpConn, err := new(net.ListenConfig).ListenPacket(context.Background(), "udp", fmt.Sprintf("127.0.0.1:%d", dnsPort))
+	if err != nil {
+		t.Fatalf("dns port still held after rejected startup: %v", err)
+	}
+	_ = udpConn.Close()
+	if _, runtimeErr := daemon.RuntimeDir(); runtimeErr != nil {
+		t.Fatalf("RuntimeDir: %v", runtimeErr)
+	}
+	socketPath, err := daemon.SocketPath()
+	if err != nil {
+		t.Fatalf("SocketPath: %v", err)
+	}
+	if _, statErr := os.Stat(socketPath); !os.IsNotExist(statErr) {
+		t.Fatalf("ipc socket unexpectedly present after rejected startup: %v", statErr)
+	}
 }

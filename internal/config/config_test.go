@@ -628,3 +628,85 @@ func TestValidateRoutePortUnchanged(t *testing.T) {
 		t.Fatal("empty domain with port 0 = nil, want error")
 	}
 }
+
+func TestValidateDNSBind(t *testing.T) {
+	for _, bind := range []string{"127.0.0.1:53", "127.0.0.1:5335", "127.0.0.1:65535"} {
+		if err := ValidateDNSBind(bind); err != nil {
+			t.Errorf("ValidateDNSBind(%q) = %v, want nil", bind, err)
+		}
+	}
+	for _, bind := range []string{"", ":5335", "0.0.0.0:5335", "localhost:5335", "[::1]:5335", "[127.0.0.1]:5335", "::1:5335", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:-1", "127.0.0.1:http", "127.0.0.1:53x"} {
+		if err := ValidateDNSBind(bind); err == nil {
+			t.Errorf("ValidateDNSBind(%q) = nil, want error", bind)
+		}
+	}
+}
+
+func TestLoadConfigRejectsInvalidDNSBind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	if err := os.WriteFile(path, []byte("dns:\n  bind: localhost:5335\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), "dns.bind") {
+		t.Fatalf("LoadConfig error = %v, want dns.bind validation failure", err)
+	}
+}
+
+func TestLoadConfigDefaultsEmptyDNSBind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	if err := os.WriteFile(path, []byte("dns:\n  bind: \"\"\nroutes:\n  app.localhost: 3000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("LoadConfig = %v, want nil", err)
+	}
+	if cfg.DNS.Bind != DefaultDNSBind {
+		t.Fatalf("DNS.Bind = %q, want default %q", cfg.DNS.Bind, DefaultDNSBind)
+	}
+}
+
+func TestLoadConfigRejectsConfiguredProxyTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	yaml := "proxy:\n  port: 8080\nroutes:\n  app.localhost: 8080\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadConfig(path)
+	if err == nil || !strings.Contains(err.Error(), "app.localhost") || !strings.Contains(err.Error(), "8080") {
+		t.Fatalf("LoadConfig error = %v, want proxy-target conflict", err)
+	}
+}
+
+func TestLoadConfigRejectsDefaultProxyTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	if err := os.WriteFile(path, []byte("routes:\n  app.localhost: 80\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadConfig(path)
+	if err == nil || !strings.Contains(err.Error(), "app.localhost") || !strings.Contains(err.Error(), "80") {
+		t.Fatalf("LoadConfig error = %v, want default proxy-target conflict", err)
+	}
+}
+
+func TestLoadConfigAllowsBackendPortEqualDNSBind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	yaml := "dns:\n  bind: \"127.0.0.1:5335\"\nroutes:\n  app.localhost: 5335\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("LoadConfig = %v, want nil (TCP backend may share the UDP DNS port)", err)
+	}
+}
+
+func TestLoadConfigAllowsBackendPort8080WhenProxyUsesOtherPort(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devtether.yaml")
+	yaml := "proxy:\n  port: 80\nroutes:\n  app.localhost: 8080\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("LoadConfig = %v, want nil", err)
+	}
+}

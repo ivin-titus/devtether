@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ivin-titus/devtether/internal/health"
+	"github.com/ivin-titus/devtether/internal/proxy"
 	"github.com/ivin-titus/devtether/internal/router"
 )
 
@@ -215,7 +216,7 @@ func newMutServer(e *router.Engine) (*Server, *health.Tracker) {
 	for _, rv := range e.GetAllRoutes() {
 		tr.Register(rv.Domain, rv.Incarnation)
 	}
-	return &Server{engine: e, tracker: tr, nonce: testNonce}, tr
+	return &Server{engine: e, tracker: tr, nonce: testNonce, runtimeInfo: RuntimeInfo{ProxyAddr: "127.0.0.1:18080", ProxyPort: 18080}}, tr
 }
 
 func postRoutes(s *Server, body, nonce string) *httptest.ResponseRecorder {
@@ -852,5 +853,78 @@ func TestPostRoutesProbeGenerationAllocatedAtStart(t *testing.T) {
 	}
 	if got := tr.Snapshot([]string{"app.localhost"})[0].Status; got != health.StatusOnline {
 		t.Fatalf("stale-generation probe overwrote newer observation: %s", got)
+	}
+}
+
+func TestPostRoutesRejectsActualProxyTarget(t *testing.T) {
+	e := router.NewEngine()
+	s, _ := newMutServer(e)
+	s.probe = func(context.Context, string) health.Observation {
+		t.Fatal("probe must not run for rejected route")
+		return health.Observation{}
+	}
+	rec := postRoutes(s, `{"domain":"app.localhost","port":18080}`, testNonce)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("proxy-target add: got %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if n := len(e.GetAllRoutes()); n != 0 {
+		t.Fatalf("rejected route mutated engine: %d routes", n)
+	}
+}
+
+func TestPostRoutesRejectsFallbackProxyTarget(t *testing.T) {
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+	s.runtimeInfo.ProxyPort = proxy.FallbackPort
+	s.probe = func(context.Context, string) health.Observation {
+		t.Fatal("health probe invoked for rejected route")
+		return health.Observation{Status: health.StatusUnknown}
+	}
+
+	rec := postRoutes(s, `{"domain":"fallback.localhost","port":8080}`, testNonce)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "proxy listener") {
+		t.Errorf("body = %q, want proxy listener message", body)
+	}
+	if n := len(e.GetAllRoutes()); n != 0 {
+		t.Fatalf("router has %d routes after rejected add, want 0", n)
+	}
+	got := tr.Snapshot([]string{"fallback.localhost"})
+	if len(got) != 1 || got[0].Status != health.StatusUnknown {
+		t.Fatalf("tracker snapshot = %+v, want one unknown observation", got)
+	}
+}
+
+func TestPostRoutesAllowsBackendPort8080WhenProxyIsElsewhere(t *testing.T) {
+	e := router.NewEngine()
+	s, _ := newMutServer(e)
+	s.probe = func(context.Context, string) health.Observation {
+		return health.Observation{Status: health.StatusUnknown}
+	}
+	rec := postRoutes(s, `{"domain":"app.localhost","port":8080}`, testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("8080 backend add: got %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	if n := len(e.GetAllRoutes()); n != 1 {
+		t.Fatalf("expected 1 route, got %d", n)
+	}
+}
+
+func TestPostRoutesFailsClosedWithoutProxyPort(t *testing.T) {
+	e := router.NewEngine()
+	s, _ := newMutServer(e)
+	s.runtimeInfo.ProxyPort = 0
+	s.probe = func(context.Context, string) health.Observation {
+		t.Fatal("probe must not run without proxy metadata")
+		return health.Observation{}
+	}
+	rec := postRoutes(s, `{"domain":"app.localhost","port":3000}`, testNonce)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("missing proxy metadata: got %d, want 500: %s", rec.Code, rec.Body.String())
+	}
+	if n := len(e.GetAllRoutes()); n != 0 {
+		t.Fatalf("missing metadata mutated engine: %d routes", n)
 	}
 }

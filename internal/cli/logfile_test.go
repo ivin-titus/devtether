@@ -23,6 +23,10 @@ func TestMain(m *testing.M) {
 		if marker := os.Getenv("DEVTETHER_CLI_TEST_CHILD_MARKER"); marker != "" {
 			_ = os.WriteFile(marker, []byte("spawned"), 0600) //nolint:gosec // test writes its own temp marker
 		}
+		if os.Getenv("DEVTETHER_CLI_TEST_CHILD_FAIL") == "1" {
+			_, _ = fmt.Fprintln(os.Stdout, "Error: fatal proxy target conflict: route \"app.localhost\" cannot use backend port 8080 because it targets the DevTether proxy listener on port 8080; choose a different backend port")
+			os.Exit(1)
+		}
 		_, _ = fmt.Fprintln(os.Stdout, "fake daemon ready")
 		if f := os.NewFile(3, "readiness"); f != nil {
 			_, _ = f.WriteString(`{"pid":0,"port":"","configured_port":0,"reason":""}`)
@@ -422,6 +426,21 @@ func TestDaemonizeSafePathStartsChildAndCapturesLog(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "fake daemon ready") {
 		t.Errorf("log file missing child stdout; got %q", string(data))
+	}
+}
+
+func TestDaemonizePropagatesChildStartupFailure(t *testing.T) {
+	base := t.TempDir()
+	setupDaemonizeChild(t, base)
+	t.Setenv("DEVTETHER_CLI_TEST_CHILD_FAIL", "1")
+
+	if err := daemonize(&config.Config{}); err == nil {
+		t.Fatal("daemonize succeeded despite failing detached child")
+	} else if !strings.Contains(err.Error(), "daemon crashed during startup") || !strings.Contains(err.Error(), "fatal proxy target conflict") {
+		t.Fatalf("daemonize error = %v, want propagated startup failure cause", err)
+	}
+	if !childSpawned(t, base) {
+		t.Error("detached child was not spawned")
 	}
 }
 

@@ -3,6 +3,8 @@ package dns
 import (
 	"context"
 	"fmt"
+	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,20 +132,17 @@ func TestConcurrentStartShutdown(t *testing.T) {
 	engine := router.NewEngine()
 	_, _ = engine.AddRoute("test.localhost", "test", 8080, router.RouteStatic)
 
-	cfg := config.DNSConfig{
-		Bind: "127.0.0.1:0", // Let OS pick port
+	pc, err := new(net.ListenConfig).ListenPacket(context.Background(), "udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen packet: %v", err)
 	}
-	srv := NewServer(cfg, engine)
+	t.Cleanup(func() { _ = pc.Close() })
 
+	srv := NewServer(config.DNSConfig{Bind: pc.LocalAddr().String()}, engine)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	errCh := make(chan error, 1)
 	go func() {
-		pc, err := srv.Listen(ctx)
-		if err != nil {
-			errCh <- err
-			return
-		}
 		errCh <- srv.Serve(ctx, pc)
 	}()
 
@@ -161,23 +160,30 @@ func TestConcurrentStartShutdown(t *testing.T) {
 	}
 }
 
-// startTestServer creates and starts a DNS server on a random port.
-// The server is automatically shut down when the test finishes.
+func TestListenRejectsInvalidBind(t *testing.T) {
+	for _, bind := range []string{"", ":5335", "0.0.0.0:5335", "localhost:5335", "[::1]:5335", "[127.0.0.1]:5335", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http"} {
+		srv := NewServer(config.DNSConfig{Bind: bind}, router.NewEngine())
+		if _, err := srv.Listen(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid bind") {
+			t.Errorf("Listen(%q) error = %v, want invalid bind failure", bind, err)
+		}
+	}
+}
+
+// startTestServer creates and starts a DNS server on an already-bound
+// ephemeral loopback UDP socket. The server is automatically shut down when
+// the test finishes.
 func startTestServer(t *testing.T, engine *router.Engine) (*Server, string) {
 	t.Helper()
 
-	cfg := config.DNSConfig{
-		Bind: "127.0.0.1:0", // Let OS pick port
+	pc, err := new(net.ListenConfig).ListenPacket(context.Background(), "udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen packet: %v", err)
 	}
-	srv := NewServer(cfg, engine)
+	t.Cleanup(func() { _ = pc.Close() })
 
+	srv := NewServer(config.DNSConfig{Bind: pc.LocalAddr().String()}, engine)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-
-	pc, err := srv.Listen(ctx)
-	if err != nil {
-		t.Fatalf("failed to listen on test server: %v", err)
-	}
 
 	addr := pc.LocalAddr().String()
 

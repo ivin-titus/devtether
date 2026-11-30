@@ -45,7 +45,7 @@ func newStack(t *testing.T, routes map[string]int) (context.CancelFunc, *health.
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
-	srv := NewServer(e, tr, cancel, "devtether.yaml", RuntimeInfo{})
+	srv := NewServer(e, tr, cancel, "devtether.yaml", RuntimeInfo{ProxyAddr: "127.0.0.1:18080", ProxyPort: 18080})
 	ln, err := srv.Listen(ctx)
 	if err != nil {
 		t.Fatalf("daemon Listen: %v", err)

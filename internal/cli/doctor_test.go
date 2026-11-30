@@ -73,7 +73,7 @@ func useConfigPath(t *testing.T, path string) {
 
 func startDoctorDNS(t *testing.T, engine *router.Engine) string {
 	t.Helper()
-	srv := devdns.NewServer(config.DNSConfig{Bind: "127.0.0.1:0"}, engine)
+	srv := devdns.NewServer(config.DNSConfig{Bind: fmt.Sprintf("127.0.0.1:%d", reserveUDPPort(t))}, engine)
 	ctx, cancel := context.WithCancel(context.Background())
 	pc, err := srv.Listen(ctx)
 	if err != nil {

@@ -2,6 +2,55 @@
 
 Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
 
+## 2026-11-30 — Objective 6 owner-requested correction pass (Devin: model not recorded)
+
+- Applied only the owner's focused corrections to the objective-6 implementation:
+  DNS `Serve` tests now use already-bound ephemeral UDP sockets instead of
+  reserve-close-rebind ports; `ValidateDNSBind` explicitly rejects bracketed
+  forms such as `[127.0.0.1]:5335`; the fallback startup regression now checks
+  TCP+UDP cleanup, IPC absence, and cannot hang on unexpected success; live
+  fallback-port rejection coverage proves no router/tracker/probe mutation; and
+  detached child-failure propagation is covered through `daemonize`.
+- Docs/workspace synchronized, including explicit bracketed-form rejection in
+  user docs. No production DNS validation weakening, dependencies, redesign,
+  objective-7 work, PR, merge, or release closeout.
+- Verification: focused regressions, `go test -race -count=1 ./...`, `go vet
+  ./...`, `go mod verify`, `make test` 8 passed/0 skipped, `git diff --check`.
+  Linux runtime only; darwin/arm64 remains cross-compile evidence. Evidence:
+  `audit_report.md` §1ab.
+- Owner verification and signed integration remain pending; beta.8 remains open.
+
+## 2026-11-30 — Objective 6 DNS bind + proxy-target prevention implemented (Devin: model not recorded)
+
+- Implemented beta.8 objective 6 on `feature/devin` baseline `c5f8a24`:
+  `dns.bind` is validated as literal IPv4 loopback `127.0.0.1:<port>` with a
+  numeric port 1-65535 in config and again at `dns.Server.Listen`; static
+  routes reject backend port == configured `proxy.port`; startup re-checks
+  static routes against the actual bound proxy port after DNS/proxy bind and
+  before tracker registration, IPC, readiness, serving, or health probes,
+  closing opened listeners on rejection; live `POST /routes` rejects the
+  daemon's immutable actual `RuntimeInfo.ProxyPort` before engine/tracker
+  mutation or probing and fails closed on missing metadata; stopped-doctor
+  preflight fails when the 8080 fallback would collide with a configured
+  backend.
+- Port 8080 is not globally reserved: it remains valid whenever the proxy is
+  not actually bound there. No DNS answer/resolution behavior, dependencies,
+  config schema, IPC schema, or objective-7 work changed.
+- Verification: `gofmt`, `go test ./...`, `go test -race -count=1 ./...`,
+  `go vet ./...`, `go mod verify`, `make test` 8 passed/0 skipped with
+  CI-pinned `golangci-lint` v2.15.0 and `govulncheck` v1.7.0, `git diff
+  --check`. Linux runtime only; darwin/arm64 is cross-compile evidence.
+- Independent reviews: pre-mortem `dadcc4f95f144c5f8222201231a89110` returned
+  sound-with-conditions (conditions resolved by the owner prompt); post-review
+  `dbd956675b1648849b8bfb484705471b` returned sound-with-conditions with no
+  confirmed code defects. Its low findings were resolved: PRD wording
+  qualified static-vs-live checks, this diary entry added, and
+  `TestRunUpRejectsFallbackProxyTargetBeforeServing` added for the fallback
+  actual-bound startup failure path. Evidence: `audit_report.md` §1z/§1aa.
+- Committed and pushed as one objective-6 handover commit for owner review;
+  owner verification and signed integration remain pending. Beta.8 remains
+  open; no PR/merge/release/closeout.
+
 ## 2026-11-30 — Beta.8 dependency maintenance (Devin: SWE-2 Flash Max)
 
 - Investigated Dependabot PRs #17/#18: both failed only `Security &

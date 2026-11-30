@@ -23,17 +23,17 @@
   *Manual verification:* normal interactive flows passed, including remove-confirmation and `-y`; abnormal cases deferred to final pre-release QA.
   *Description:* `POST /routes` and `DELETE /routes/{domain}?inc=N` on the flat IPC surface behind the nonce; `routes add`/`routes remove` are runtime-only, never write `devtether.yaml`, and deletion is incarnation-required. Full design in `implementation_plan.md` §1–§7; decisions in `discussion_space.md` D1–D15; audit evidence in `audit_report.md` §1–§1k.
 
-- [ ] **[Chore] Health initialization, CLI UX and regression-test strengthening (improvement)**
+- [x] **[Chore] Health initialization, CLI UX and regression-test strengthening (improvement)**
   *Assignee:* `@ivin-titus (via Devin: model not recorded)`
   *Priority:* Medium
-  *Status:* **Owner accepted; integration pending where applicable.** Probe-on-add batch `3545393` + `58cadbb` is on `feature/devin` and owner-verified 2026-11-29 (`audit_report.md` §1s); earlier proxy test strengthening/dependency updates are integrated via `2b6a75f`.
+  *Status:* **Integrated into `develop` at `a063319` (`fix(routes): initialize live route health on creation`).** Owner verification and local `make test` are recorded in `audit_report.md` §1s and the commit message.
   *Manual verification:* **Passed 2026-11-29 (owner, local run)** for live-route health initialization, duplicate rejection, removal/re-addition, health transitions, config-fallback guidance, and ephemeral behavior; local `make test` passed.
   *Description:* Successful live-route additions run one bounded synchronous backend probe so initial health is real immediately; inconclusive probes preserve `unknown`. Config-fallback UNKNOWN guidance and CLI/docs wording were corrected. Evidence: `artifacts/audit_report.md` §1s and `artifacts/agent_diary.md` (2026-11-29 owner verification); this small batch has no separate implementation-plan section.
 
-- [ ] **[Chore] Runtime listener visibility and daemon-aware diagnostics (improvement)**
+- [x] **[Chore] Runtime listener visibility and daemon-aware diagnostics (improvement)**
   *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
   *Priority:* Medium
-  *Status:* **Owner accepted; integration pending.** Implemented on `feature/devin` as `00bfa19` (`feat(cli): expose runtime listeners and improve daemon diagnostics`) plus UX polish `b5c6e36` (`fix(cli): clarify doctor diagnostics output`); both are reachable from `origin/feature/devin` and not from `origin/develop`.
+  *Status:* **Integrated into `develop` at `225b2d9` (`feat(cli): expose runtime listeners and improve daemon diagnostics`).** Owner verification and local `make test` are recorded in `audit_report.md` §1t–§1x and the commit message.
   *Manual verification:* **Passed 2026-11-30 (owner, local run) for `b5c6e36`:** running/stopped diagnostics, privileged and unprivileged configurations, representative DNS route messaging, configuration mismatch warnings, runtime listener visibility, and diagnostic exit behavior worked as expected; local `make test` passed all 8 checks with zero skips. Evidence: `audit_report.md` §1t–§1x.
   *Description:* `/status` reports immutable bind-derived listener metadata, configured proxy port, fallback reason, and absolute config path; `status` renders them; `doctor` uses running-daemon IPC metadata/routes, proves embedded DNS with a direct bounded `miekg/dns` A-record query, reports system resolver resolution separately, and keeps stopped-daemon checks truthful. No D-1 recovery, no fallback behavior change.
 
@@ -44,10 +44,10 @@
   *Description:* Detached daemon log safe-open plus runtime-directory isolation and secure resolution; shared by daemon writes, startup-error reads, and `devtether logs`. Evidence: `audit_report.md` §1l–§1r.
 
 - [ ] **[Bug Fix] DNS loopback enforcement and invalid proxy-target prevention (security)**
-  *Assignee:* TBD
+  *Assignee:* `@ivin-titus (via Devin: model not recorded)`
   *Priority:* High
-  *Status:* **Approved release scope; implementation pending.** Record approved scope only; do not treat as designed or implemented.
-  *Description:* Approved beta.8 objective: validate DNS listener binding is loopback-only and prevent invalid proxy targets/self-targeting. This is a binding/target validation fix, not a change to DNS answers or resolution behavior. Detailed design and test matrix require owner approval before implementation.
+  *Status:* **Implemented and verified on `feature/devin`, including the owner-requested correction pass; owner verification and signed integration pending.** Baseline reconciled to `c5f8a24`; pre-mortem/minimal plan in `audit_report.md` §1z and `implementation_plan.md`; implementation/verification/independent review in `audit_report.md` §1aa; correction pass in §1ab.
+  *Description:* Validate DNS listener binding as literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1–65535, reject static/live backends that target the configured or actually bound proxy listener, and keep stopped-daemon doctor preflight truthful. No DNS answer/resolution change.
 
 - [ ] **[Bug Fix] Reverse proxy forwarded headers and logging correctness**
   *Assignee:* TBD
@@ -60,13 +60,13 @@
 - [x] **[Docs] Workspace reconciliation, documentation consistency and AI attribution**
   *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
   *Priority:* Medium
-  *Status:* **Committed and pushed on `feature/devin`; owner-accepted 2026-11-30 after minor corrections. Signed integration into `develop` remains pending; beta.8 stays open.** No merge/PR/tag/closeout.
+  *Status:* **Integrated into `develop` at `8afbf75` (`docs(workspace): reconcile beta.8 release workspace`).** Beta.8 remains open for objectives 6 and 7.
   *Description:* Reconciled this tracker and the beta.8 artifacts to the seven-objective release scope, recorded the latest owner verification, corrected AI-attribution gaps without inventing history, organized plan/discussion/audit/diary, and performed a lightweight permanent-docs consistency check.
 
-- [ ] **[Chore] Dependency maintenance: Dependabot Go modules and Actions targeting**
+- [x] **[Chore] Dependency maintenance: Dependabot Go modules and Actions targeting**
   *Assignee:* `@ivin-titus (via Devin: SWE-2 Flash Max)`
   *Priority:* Medium
-  *Status:* **Implemented in the working tree on `feature/devin` baseline `52c35ff`; owner review pending.** No commit/push/merge/PR/tag; Dependabot PRs #17/#18 remain open and untouched.
+  *Status:* **Integrated into `develop` at `c5f8a24` (`chore(deps): update Go modules and Dependabot target`).** Automated verification is recorded in `audit_report.md` §1y; Dependabot PRs #17/#18 remain open and untouched.
   *Description:* Applied the compatible Dependabot Go updates together — `golang.org/x/sync` v0.24.0 → v0.25.0, `golang.org/x/term` v0.47.0 → v0.48.0, and required direct `golang.org/x/sys` v0.49.0 → v0.50.0 — and set gomod/github-actions Dependabot updates to target `develop`. Evidence: `artifacts/audit_report.md` §1y.
 
 - [ ] **[Chore] Final pre-release QA**
@@ -91,7 +91,9 @@
 - [ ] **[Bug] Daemon IPC socket-loss recovery (D-1)** *(confirmed still applicable 2026-11-28)* — deleting the IPC socket while the daemon runs leaves it alive but unreachable: the daemon binds the socket once in `Server.Listen` (`internal/daemon/daemon.go`) and never re-creates it; clients resolving `SocketPath()` then find no file and report "not running". `CleanStaleSocket`'s PID guard correctly refuses cleanup while the daemon lives, and `down` itself requires IPC — recovery is a manual process kill. Previously identified as non-blocking for the security integration; deferred pending owner prioritization. No recovery mechanism implemented or approved.
 
 ## Baseline & Provenance
-- Verified 2026-11-30 pre-reconciliation baseline: `origin/develop` = `be6d5b68b1704ba56e88643925094b9748c9a89f` (`be6d5b6`, owner-signed security integration). Pre-reconciliation `origin/feature/devin` = `feature/devin` = `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f` (`b5c6e36`), the verified baseline tip; it is not the current HEAD after the beta.8 workspace reconciliation docs commit. Before that docs commit, `feature/devin` was five commits ahead of `origin/develop`: `3545393` (baseline docs), `58cadbb` (probe-on-add), `bd1fa4f` (owner-verification docs), `00bfa19` (runtime diagnostics), `b5c6e36` (doctor UX polish).
+- Verified 2026-11-30 objective-6 baseline: `origin/develop` = `origin/feature/devin` = `c5f8a24ba6f4fa9b47cc7ec22455f5966022dd86`. `origin/main` remains an ancestor of `origin/develop`.
+- Integrated beta.8 commits now reachable from both `origin/develop` and `origin/feature/devin`: `a063319` (probe-on-add/CLI UX), `225b2d9` (runtime listeners/daemon-aware diagnostics), `8afbf75` (workspace reconciliation), and `c5f8a24` (dependency maintenance/Dependabot targeting). Earlier slice SHAs remain historical provenance where superseded.
+- Pre-reconciliation baseline: `origin/develop` = `be6d5b68b1704ba56e88643925094b9748c9a89f` (`be6d5b6`, owner-signed security integration). Pre-reconciliation `origin/feature/devin` = `feature/devin` = `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f` (`b5c6e36`), the verified baseline tip; it is not the current HEAD after the beta.8 workspace reconciliation docs commit. Before that docs commit, `feature/devin` was five commits ahead of `origin/develop`: `3545393` (baseline docs), `58cadbb` (probe-on-add), `bd1fa4f` (owner-verification docs), `00bfa19` (runtime diagnostics), `b5c6e36` (doctor UX polish).
 - `be6d5b6` consolidates the six unsigned `feature/devin` commits (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`) and supersedes earlier integration commits `0d9b145`/`9e1e86f`; those SHAs are unreachable in current history and retained as provenance only.
 - `origin/main` is an ancestor of `origin/develop`; `develop` = `main` + owner-signed commits including `2b6a75f` (proxy tests/deps, PR #14), `6fac500` (on-demand route health, PR #15), `f897117` (live route management squash), and `be6d5b6` (filesystem security hardening).
 - Branch flow: `feature/devin` → PR into `develop`; owner squash-merges; never merge. Owner-signed merge into `develop` plus owner local-run verification is the acceptance gate.

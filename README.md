@@ -108,7 +108,7 @@ The current configuration supports:
 - `routes` for static HTTP routes;
 - `settings.daemon`, `settings.verbose`, and `settings.log_path`;
 - `proxy.port` and `proxy.timeouts.idle`;
-- `dns.bind`, defaulting to `127.0.0.1:5335`.
+- `dns.bind`, defaulting to `127.0.0.1:5335`; it must be a literal IPv4 loopback `127.0.0.1:<port>` with a numeric port from 1 to 65535; bracketed forms are rejected.
 
 The configuration loader rejects unsupported future sections such as `orchestrate:`, `tunnel:`, and `access:`.
 
@@ -171,11 +171,11 @@ cannot be verified without a running daemon.
 
 ### Proxy port behavior
 
-The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only.
+The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only. A route backend cannot target the proxy listener port: static routes are checked against `proxy.port` at config load and against the actual bound port at startup, and live routes are checked against the running daemon's actual proxy port.
 
 ### DNS behavior
 
-The embedded DNS server defaults to `127.0.0.1:5335`, answers only for active `.localhost` routes, and never forwards unrelated queries upstream. An existing route with an unsupported record type returns NODATA; an unknown route returns NXDOMAIN.
+The embedded DNS server defaults to `127.0.0.1:5335`, accepts only a literal IPv4 loopback bind such as `127.0.0.1:5335` or `127.0.0.1:53` (bracketed forms are rejected), answers only for active `.localhost` routes, and never forwards unrelated queries upstream. An existing route with an unsupported record type returns NODATA; an unknown route returns NXDOMAIN.
 
 ## 🗺️ Architecture & Roadmap
 

@@ -3,7 +3,7 @@
 //
 // Design decisions (see ADR-002):
 //   - Non-recursive: never forwards queries upstream. Unknown domains get NXDOMAIN.
-//   - Loopback-only by default: binds to 127.0.0.1:53. LAN exposure requires explicit opt-in.
+//   - Loopback-only: binds to literal IPv4 loopback 127.0.0.1:<port>. There is no LAN exposure mode.
 //   - Route-aware: only answers for domains that exist in the routing table.
 //   - Does NOT support the ".local" TLD (reserved by mDNS, RFC 6762).
 package dns
@@ -41,6 +41,9 @@ func NewServer(cfg config.DNSConfig, resolver router.Resolver) *Server {
 
 // Listen binds the DNS server to the configured port and returns the packet connection.
 func (s *Server) Listen(ctx context.Context) (net.PacketConn, error) {
+	if err := config.ValidateDNSBind(s.bind); err != nil {
+		return nil, fmt.Errorf("dns server failed: invalid bind: %w", err)
+	}
 	var lc net.ListenConfig
 	pc, err := lc.ListenPacket(ctx, "udp", s.bind)
 	if err != nil {
@@ -79,7 +82,6 @@ func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
 	}
 	return err
 }
-
 
 // handleRequest processes incoming DNS queries. Only A record queries
 // for domains registered in the routing table under the .localhost TLD

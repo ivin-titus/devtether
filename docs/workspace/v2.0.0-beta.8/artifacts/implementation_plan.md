@@ -8,25 +8,60 @@ Release-oriented index for the approved beta.8 scope. The detailed batch designs
 |---|---|---|---|
 | On-demand and passive route health diagnostics | Feature | Integrated | `6fac500` on `develop`; audit §1r |
 | Live runtime route management | Feature | Integrated; abnormal-case QA pending | `f897117` on `develop`; detailed design below |
-| Health initialization, CLI UX and regression-test strengthening | Chore/improvement | Owner accepted; integration pending where applicable | `3545393` + `58cadbb` on `feature/devin`; audit §1s |
-| Runtime listener visibility and daemon-aware diagnostics | Chore/improvement | Owner accepted; integration pending | `00bfa19` + `b5c6e36` on `feature/devin`; audit §1t–§1x |
+| Health initialization, CLI UX and regression-test strengthening | Chore/improvement | Integrated | `a063319` on `develop`; audit §1s |
+| Runtime listener visibility and daemon-aware diagnostics | Chore/improvement | Integrated | `225b2d9` on `develop`; audit §1t–§1x |
 | Daemon filesystem and detached log hardening | Security | Integrated | `be6d5b6` on `develop`; audit §1l–§1r |
-| DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Approved; implementation pending | approved scope only; no DNS answer/resolution change; detailed design requires owner approval |
+| DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Implemented; owner verification pending | `feature/devin`; audit §1z–§1aa |
 | Reverse proxy forwarded headers and logging correctness | Bug Fix | Approved; implementation pending | approved scope only; detailed design requires owner approval |
 
 ## Boundaries and gates
 
 - `feature/devin` → `develop` PR flow; owner squash-merges. Owner-signed integration plus owner local-run verification is the acceptance gate.
-- Objectives 6 and 7 are approved scope only here; no detailed design is approved until the owner reviews one.
+- Objective 6 is authorized for implementation by the owner prompt; objective 7 remains approved scope only until its own design/implementation gate.
 - Deferred ideas stay in `tracker.md` Scope Discoveries; the CHANGELOG beta.8 entry and release closeout remain pending.
 
 ## Remaining approved work
 
 1. Final abnormal-case QA for live route management.
-2. Owner integration decision for the probe-on-add and runtime-diagnostics batches on `feature/devin`.
-3. Owner-approved design, implementation, verification, and integration for DNS listener binding validation / invalid proxy-target prevention.
-4. Owner-approved design, implementation, verification, and integration for proxy forwarded headers / logging correctness.
-5. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
+2. Owner review/verification and signed integration for DNS listener binding validation / invalid proxy-target prevention.
+3. Owner-approved design, implementation, verification, and integration for proxy forwarded headers / logging correctness.
+4. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
+
+---
+
+## Objective 6 minimal design (2026-11-30)
+
+Scope: binding/target validation only. DNS answers, route resolution, proxy
+fallback order, IPC schema, and health semantics are unchanged.
+
+1. `internal/config`: validate `dns.bind` as literal `127.0.0.1:<port>` with a
+   numeric port 1–65535 after defaults; reject blank/wildcard/non-loopback/
+   hostname/IPv6/bracketed/malformed/service-name/zero ports without resolving
+   hostnames.
+   Reject static `routes:` backends whose port equals the configured
+   `proxy.port`, with an error naming domain, backend port, proxy port, and the
+   corrective choice.
+2. `internal/dns`: enforce the same bind validation at listener creation so a
+   production `Listen` cannot bypass config validation; tests use already-bound
+   ephemeral UDP sockets for `Serve` coverage and exercise `Listen` validation
+   directly.
+3. `internal/cli/up.go`: after DNS and proxy binds succeed and before IPC
+   listen/readiness/serving/startup health probes, compare every engine route
+   backend port with the actual bound proxy port parsed from `proxyAddr`.
+   On conflict close the DNS packet conn and proxy listener and return an
+   actionable fatal error; no partial daemon/readiness is published.
+4. `internal/daemon`: live `POST /routes` rejects `port ==` the actual bound
+   proxy port from immutable `RuntimeInfo.ProxyPort` before engine/tracker
+   mutation or the initial probe. Missing/invalid proxy metadata fails closed
+   for route creation; test fixtures supply explicit non-conflicting metadata.
+5. `internal/cli/doctor.go`: stopped-daemon preflight keeps existing bind
+   availability checks and, when the configured proxy port would fall back to
+   `127.0.0.1:8080`, fails if a configured backend already uses 8080. Running
+   daemon checks continue to use reported runtime metadata only.
+6. Docs/workspace: sync README/architecture/PRD/advanced-port docs, generated
+   config comments, tracker, this plan, discussion space, audit report, and
+   agent diary. Port 8080 remains a valid backend whenever the proxy listener
+   is not actually on 8080; there is no global 8080 reservation.
 
 ---
 # Appendix A — Detailed approved batch designs

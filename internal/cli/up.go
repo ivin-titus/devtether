@@ -125,13 +125,6 @@ func runUp(cmd *cobra.Command, args []string) error {
 	dnsServer := dns.NewServer(cfg.DNS, engine)
 	proxyServer := proxy.NewServer(cfg.Proxy, engine, tracker)
 
-	// Register the static routes' incarnations before binds and workers
-	// start, so health observations are recorded against them from the
-	// first probe or request.
-	for _, rv := range engine.GetAllRoutes() {
-		tracker.Register(rv.Domain, rv.Incarnation)
-	}
-
 	// --- DYNAMIC UI: STARTING ---
 	dim, reset := "\033[90m", "\033[0m"
 	if !term.IsTerminal(int(os.Stdout.Fd())) || os.Getenv("NO_COLOR") != "" {
@@ -161,6 +154,29 @@ func runUp(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("fatal proxy bind error: %w", err)
 	}
 
+	// Config validation checked routes against proxy.port, but a recoverable
+	// bind failure may have moved the listener to the fixed fallback port.
+	// Re-check against the address actually bound before IPC, readiness, or
+	// any serving/health work starts.
+	actualProxyPort, err := netutil.PortFromAddr(proxyAddr)
+	if err != nil {
+		_ = dnsConn.Close()
+		_ = proxyListener.Close()
+		return fmt.Errorf("fatal proxy bind error: invalid listener address %q: %w", proxyAddr, err)
+	}
+	if targetErr := validateBoundProxyTargets(engine, actualProxyPort); targetErr != nil {
+		_ = dnsConn.Close()
+		_ = proxyListener.Close()
+		return fmt.Errorf("fatal proxy target conflict: %w", targetErr)
+	}
+
+	// Register the static routes' incarnations before IPC, serving workers,
+	// and health probes start, so observations are recorded against them from
+	// the first probe or request.
+	for _, rv := range engine.GetAllRoutes() {
+		tracker.Register(rv.Domain, rv.Incarnation)
+	}
+
 	// The IPC daemon is created only after the DNS and proxy binds succeed so
 	// /status can report the actual listener addresses, not config assumptions.
 	ipcDaemon := daemon.NewServer(engine, tracker, cancel, configPath, daemon.RuntimeInfo{
@@ -168,6 +184,7 @@ func runUp(cmd *cobra.Command, args []string) error {
 		DNSAddr:             dnsAddr,
 		ConfiguredProxyPort: cfg.Proxy.Port,
 		ProxyFallbackReason: classifyBindFailure(proxyServer.BindError()),
+		ProxyPort:           actualProxyPort,
 	})
 	ipcListener, err := ipcDaemon.Listen(ctx)
 	if err != nil {
@@ -269,6 +286,17 @@ func runUp(cmd *cobra.Command, args []string) error {
 	}
 
 	log.Debug("stopped")
+	return nil
+}
+
+// validateBoundProxyTargets rejects static routes that would target the proxy
+// listener address actually bound by this startup attempt.
+func validateBoundProxyTargets(engine *router.Engine, proxyPort int) error {
+	for _, rv := range engine.GetAllRoutes() {
+		if err := config.ValidateProxyTarget(rv.Domain, rv.Port, proxyPort); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

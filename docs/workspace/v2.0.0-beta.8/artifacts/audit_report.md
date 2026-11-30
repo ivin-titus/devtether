@@ -4,19 +4,18 @@ Append-only verification record per `devtether-audit` conventions.
 
 > **Current-state summary (2026-11-30):** beta.8 remains open. Integrated into
 > `develop`: on-demand route health (`6fac500`), live route management
-> (`f897117`), and filesystem/log hardening (`be6d5b6`). Owner-accepted on
-> `feature/devin`, integration pending: probe-on-add/CLI-UX batch
-> (`3545393` + `58cadbb`) and runtime listener/daemon-aware diagnostics
-> (`00bfa19` + `b5c6e36`). Approved but not implemented: DNS listener binding
-> validation/invalid proxy-target prevention (no DNS answer/resolution change);
-> proxy forwarded headers/logging correctness. A supporting dependency-maintenance
-> batch is applied in the working tree pending owner review (§1y). Outstanding
-> verification limitations: owner local macOS runtime
-> evidence for the `feature/devin` batches is not recorded; CI macOS evidence
-> exists for `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry,
-> and release closeout remain pending. This summary supersedes earlier
-> section-level "current" or "outstanding" wording where the two conflict;
-> historical section text is preserved as evidence.
+> (`f897117`), filesystem/log hardening (`be6d5b6`), probe-on-add/CLI-UX
+> (`a063319`), runtime listener/daemon-aware diagnostics (`225b2d9`), workspace
+> reconciliation (`8afbf75`), and dependency maintenance (`c5f8a24`).
+> Objective 6 DNS loopback enforcement and invalid proxy-target prevention is
+> implemented and verified on `feature/devin` pending owner verification and
+> signed integration (§1z–§1aa). Approved but not implemented: proxy forwarded
+> headers/logging correctness. Outstanding verification limitations: owner
+> local macOS runtime evidence is not recorded; CI macOS evidence exists for
+> `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry, and release
+> closeout remain pending. This summary supersedes earlier section-level
+> "current" or "outstanding" wording where the two conflict; historical
+> section text is preserved as evidence.
 
 ## Navigation index
 
@@ -27,6 +26,8 @@ Append-only verification record per `devtether-audit` conventions.
 - Runtime listener visibility + daemon-aware diagnostics: §1t pre-mortem,
   §1u implementation, §1v correction, §1w polish, §1x final owner verification.
 - Dependency maintenance: §1y.
+- Objective 6 DNS bind/proxy-target prevention: §1z baseline/pre-mortem;
+  §1aa implementation, verification, and independent review.
 - Cross-release baseline/provenance: §1r.
 
 ## §1 Pre-mortem — Live Route Management design (rev 5)
@@ -1755,3 +1756,180 @@ Supporting `[Chore]` batch, not an eighth primary objective.
 - Repository default branch is `main`; Dependabot's documented default-branch
   behavior means the new `target-branch: "develop"` takes effect once this
   config reaches `main` through the normal flow.
+
+## §1z Objective 6 baseline reconciliation and pre-mortem (2026-11-30, Devin)
+
+Objective: DNS loopback enforcement and invalid proxy-target prevention.
+Baseline verified before implementation: `feature/devin` tracks
+`origin/feature/devin` at `c5f8a24ba6f4fa9b47cc7ec22455f5966022dd86`, equal to
+`origin/develop`. `origin/main` remains an ancestor of `origin/develop`.
+
+### Workspace reconciliation
+
+- `a063319`, `225b2d9`, `8afbf75`, and `c5f8a24` are reachable from both
+  `origin/develop` and `origin/feature/devin`; tracker/plan states were stale
+  and are corrected to the integrated state. Slice SHAs superseded by those
+  commits remain historical provenance only.
+- No CI/signature claim is invented: the records cite commit messages and the
+  owner-verification sections already present in this report.
+
+### Confirmed defects from source inspection
+
+- `config.validateDNS()` is a no-op, so `dns.bind` accepts wildcard, blank-host,
+  hostname, IPv6, non-loopback, malformed, service-name, and port-zero forms.
+- `dns.Server.Listen` passes `cfg.Bind` directly to `net.ListenConfig.
+  ListenPacket`; there is no second production validation boundary.
+- Static route validation checks domain/port/duplicates only; it does not
+  reject a backend port equal to `proxy.port` (default 80).
+- `proxy.Server.bind` can fall back from the configured port to fixed
+  `127.0.0.1:8080`; startup does not re-check static routes against the actual
+  bound port before IPC/readiness/serving/health probes.
+- `daemon.handleRouteCreate` validates domain/port and then mutates engine,
+  tracker, and health probe without comparing the requested backend port to
+  the actual proxy listener port in `RuntimeInfo.ProxyAddr`.
+- Stopped-daemon doctor checks bind availability but does not fail when the
+  recoverable configured-port failure would make the fixed 8080 fallback
+  collide with a configured backend port.
+
+### Credible risks / edge cases
+
+- Configured-vs-actual port distinction is load-bearing: rejecting every
+  backend port 8080 would be wrong when the proxy is not listening on 8080.
+- Detached startup must fail before the readiness pipe is written so the
+  parent reports the child's fatal error instead of a successful daemon.
+- Missing/invalid daemon runtime proxy metadata must not silently disable
+  live-route self-target protection; production `up` always supplies bind-
+  derived metadata, and tests must supply explicit non-conflicting metadata.
+- DNS tests currently use `127.0.0.1:0`; enforcing production bind rules
+  requires replacing those fixtures with reserved explicit ports rather than
+  adding a production port-zero bypass.
+
+### Rejected hypotheses
+
+- No DNS answer/resolution behavior change is needed or approved.
+- TCP backend port equal to the UDP DNS port is not a conflict.
+- No generalized proxy-loop detection, global port reservation, hostname
+  resolution, IPv6 expansion, LAN exposure, or new dependency is warranted.
+- Infinite proxy recursion is not claimed as demonstrated; the requirement is
+  prevention of self-target registration at the validated boundaries.
+
+### Minimal implementation plan
+
+See `implementation_plan.md` "Objective 6 minimal design". Ownership stays at
+existing boundaries: config validation for YAML/static rules, DNS listener
+creation for bind policy, `up` startup sequencing for actual-bound static
+rules, daemon IPC creation for live-route rules, and stopped-doctor preflight
+for fallback conflict truthfulness.
+
+Independent isolated pre-mortem session `dadcc4f95f144c5f8222201231a89110`
+returned **sound to implement with conditions** against `c5f8a24`. The two
+semantic conditions were resolved by the explicit owner prompt rather than a
+new owner question: omitted/empty `dns.bind` preserves the
+`127.0.0.1:5335` default, and config-time rejection of a backend port equal to
+the configured `proxy.port` is unconditional (the actual-bound re-check still
+covers fallback). The review also recommended not re-parsing `ProxyAddr` for
+live-route enforcement; implementation carries an explicit immutable
+`RuntimeInfo.ProxyPort` captured from the successful bind. Its doctor note —
+an invalid config leaves `cfg` nil and stopped checks fall back to the default
+port — is accepted because the Config check already fails doctor and the port
+checks remain best-effort environment diagnostics, not config validation.
+
+## §1aa Objective 6 implementation, verification, and independent review (2026-11-30, Devin)
+
+Implemented on `feature/devin` baseline `c5f8a24` as one handover change:
+
+- `internal/config`: `ValidateDNSBind` enforces literal IPv4 loopback
+  `127.0.0.1:<port>` with numeric port 1–65535; `validateDNS` uses it after
+  defaults. `ValidateProxyTarget` rejects backend port == proxy port;
+  `validateProxyTargets` applies it to static `routes:` against configured
+  `proxy.port` with deterministic sorted-domain errors.
+- `internal/dns`: `Server.Listen` validates the bind before `ListenPacket`;
+  non-`Listen` tests use already-bound ephemeral UDP sockets, and `Listen`
+  validation is exercised directly.
+- `internal/cli/up.go`: after DNS/proxy bind and before tracker registration,
+  IPC listen, readiness, serving workers, or health probes, `validateBound
+  ProxyTargets` rejects static routes whose backend port equals the actual
+  bound proxy port parsed by `netutil.PortFromAddr`; failure closes the DNS
+  packet conn and proxy listener. `RuntimeInfo.ProxyPort` carries that actual
+  port.
+- `internal/daemon`: `RuntimeInfo.ProxyPort` is immutable runtime metadata;
+  `POST /routes` rejects `port == ProxyPort` with HTTP 400 before
+  `engine.AddRoute`, tracker registration, generation allocation, or the
+  initial probe, and fails closed with HTTP 500 when the port is missing or
+  outside 1–65535.
+- `internal/cli/doctor.go`: stopped-daemon preflight keeps bind availability
+  checks and fails when the recoverable configured-port failure would make the
+  fixed 8080 fallback collide with a configured backend route; running-daemon
+  diagnostics still use reported runtime metadata only.
+- Docs/workspace: README, PRD, architecture, advanced-port configuration,
+  generated `devtether init` comments, tracker, plan, discussion, audit, and
+  agent diary synchronized. Port 8080 remains valid whenever the proxy is not
+  actually bound there; TCP backend ports may equal the UDP DNS port.
+
+### Verification
+
+- `gofmt` on changed Go files; `go test ./...`; `go test -race -count=1
+  ./...`; `go vet ./...`; `go mod verify`; `git diff --check`.
+- `make test`: 8 passed, 0 skipped — module verify/tidy, `golangci-lint`
+  v2.15.0 0 issues, `govulncheck` v1.7.0 no affecting vulnerabilities,
+  race tests, darwin/arm64 cross-compile, linux build.
+- Platform limitation: runtime verification was Linux only; darwin/arm64 is
+  cross-compile evidence, not macOS runtime evidence.
+
+### Independent review
+
+- Pre-mortem `dadcc4f95f144c5f8222201231a89110`: sound with conditions; the
+  two semantic conditions were resolved by the explicit owner prompt (§1z).
+- Post-implementation review `dbd956675b1648849b8bfb484705471b`: **sound with
+  conditions; no confirmed code defects**. Verified DNS validation, static
+  configured-port rejection, actual-bound startup sequencing/cleanup before
+  tracker/IPC/readiness/serving/health, live IPC rejection before mutation,
+  doctor stopped/running behavior, and absence of global 8080 reservation.
+- Low findings resolved before commit: PRD wording was qualified to separate
+  static configured-port checks from live actual-bound checks; this section and
+  the agent-diary entry were added; `TestRunUpRejectsFallbackProxyTargetBefore
+  Serving` now exercises the foreground fallback actual-bound conflict path and
+  proves the fallback listener is closed on rejection. Detached startup uses
+  the same `runUp` path after fork and cannot reach the readiness write because
+  this failure precedes IPC/serving; a detached child-failure regression was
+  added in the owner-requested correction pass (§1ab).
+
+Owner verification and signed integration remain pending; beta.8 stays open.
+
+## §1ab Objective 6 owner-requested correction pass (2026-11-30, Devin)
+
+Owner preliminary source review passed subject to focused corrections. The
+implementation and architecture were preserved; no dependencies, redesign,
+objective-7 scope, PR, merge, or release closeout was added.
+
+- DNS fixtures: removed reserve-close-rebind UDP port allocation. DNS `Serve`
+  tests now bind `127.0.0.1:0` once and pass the already-bound `net.PacketConn`
+  to `Serve`; `Listen` validation remains directly tested. Production DNS
+  validation is unchanged.
+- `ValidateDNSBind` rejects bracketed input such as `[127.0.0.1]:5335` before
+  `net.SplitHostPort`; regression cases were added in config and DNS listener
+  tests, and user docs now state bracketed forms are rejected.
+- `TestRunUpRejectsFallbackProxyTargetBeforeServing` now records the DNS UDP
+  port, runs `runUp` under a 5-second guard, and after the expected fallback
+  conflict verifies the TCP fallback port and UDP DNS port are rebindable and
+  no IPC socket path exists.
+- Added `TestPostRoutesRejectsFallbackProxyTarget`: live route creation against
+  the actual proxy port 8080 returns HTTP 400 before router/tracker mutation or
+  health probing; the router stays empty, the tracker reports unknown, and the
+  probe is not invoked.
+- Added `TestDaemonizePropagatesChildStartupFailure`: the fake detached child
+  writes an `Error:` startup line and exits before readiness; `daemonize`
+  returns `daemon crashed during startup` with the propagated cause.
+
+Verification: focused regression command `go test ./internal/config
+./internal/dns ./internal/daemon ./internal/cli -run 'TestValidateDNSBind|
+TestListenRejectsInvalidBind|TestPostRoutesRejectsFallbackProxyTarget|
+TestRunUpRejectsFallbackProxyTargetBeforeServing|
+TestDaemonizePropagatesChildStartupFailure' -count=1` passed; `go test -race
+-count=1 ./...` passed; `go vet ./...` passed; `go mod verify` reported all
+modules verified; `make test` reported 8 passed, 0 skipped (27s) with CI-pinned
+`golangci-lint` v2.15.0 and `govulncheck` v1.7.0; `git diff --check` clean.
+Linux runtime only; darwin/arm64 remains cross-compile evidence, not macOS
+runtime evidence.
+
+Owner verification and signed integration remain pending; beta.8 stays open.

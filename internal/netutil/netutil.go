@@ -2,7 +2,9 @@ package netutil
 
 import (
 	"errors"
+	"fmt"
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -31,4 +33,20 @@ func NormalizeHost(host string) string {
 	host = strings.TrimSuffix(host, ".")
 
 	return strings.ToLower(host)
+}
+
+// PortFromAddr returns the numeric port from a host:port address.
+func PortFromAddr(addr string) (int, error) {
+	_, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return 0, err
+	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("port %d is out of valid range (1-65535)", port)
+	}
+	return port, nil
 }

@@ -229,7 +229,7 @@ func TestStartupTargetsCarryIncarnation(t *testing.T) {
 // into a later test's directory.
 func startTestDaemon(t *testing.T, e *router.Engine) *health.Tracker {
 	t.Helper()
-	return startTestDaemonWithRuntime(t, e, daemon.RuntimeInfo{}, "devtether.yaml")
+	return startTestDaemonWithRuntime(t, e, daemon.RuntimeInfo{ProxyAddr: "127.0.0.1:18080", ProxyPort: 18080}, "devtether.yaml")
 }
 
 func startTestDaemonWithRuntime(t *testing.T, e *router.Engine, runtimeInfo daemon.RuntimeInfo, configPath string) *health.Tracker {

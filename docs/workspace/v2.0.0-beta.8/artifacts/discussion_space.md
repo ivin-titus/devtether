@@ -12,16 +12,39 @@ questions, and deferred proposals. Decision identifiers are preserved.
   conditional-delete wording is superseded by mandatory `?inc=`.
 - Accepted trade-offs: persistent config vs ephemeral runtime state;
   two-snapshot health reads; unbounded incarnation tombstones.
-- Remaining design questions: objectives 6–7 need owner-approved designs
-  before implementation.
+- Remaining design questions: objective 7 needs an owner-approved design
+  before implementation. Objective 6 has an authorized minimal design in
+  `implementation_plan.md` and pre-mortem in `audit_report.md` §1z.
 - Deferred proposals: `tracker.md` Scope Discoveries.
+
+## DNS loopback enforcement and proxy self-target prevention (authorized 2026-11-30)
+
+Owner-authorized objective-6 decisions recorded before implementation:
+
+- DNS `bind` is user configuration, not a resolver feature: accept only the
+  literal IPv4 loopback form `127.0.0.1:<port>` with a numeric port 1–65535;
+  preserve the `127.0.0.1:5335` default for omitted/empty values and explicit
+  privileged ports such as 53. Do not resolve hostnames to classify them.
+- Static config rejects a route backend port equal to the configured
+  `proxy.port`; startup re-checks static routes against the actual bound proxy
+  port because the configured port may fall back to `127.0.0.1:8080`.
+- Live route creation is enforced at the daemon IPC boundary against the
+  actual bound proxy port from immutable runtime metadata, before router,
+  tracker, generation, or health-probe mutation.
+- Port 8080 is not globally reserved: it remains valid for backends whenever
+  the proxy listener is not actually bound there. TCP backend ports are
+  distinct from the UDP DNS port.
+- Missing/invalid daemon proxy metadata fails closed for route creation;
+  test fixtures carry explicit non-conflicting runtime metadata.
+- Owner-requested correction pass: bracketed IPv4/IPv6 bind forms such as
+  `[127.0.0.1]:5335` are rejected explicitly; DNS `Serve` tests use already-
+  bound ephemeral UDP sockets while `Listen` validation stays directly tested.
+- Stopped-daemon doctor must not report a clean preflight when the applicable
+  8080 fallback would collide with a configured backend; running-daemon
+  doctor continues to trust only reported runtime metadata.
 
 ## Pending approved objectives (scope only)
 
-- DNS loopback enforcement and invalid proxy-target prevention: approved
-  release objective; intended fix is DNS listener binding validation plus
-  invalid proxy-target prevention, not a change to DNS answers or resolution
-  behavior; no detailed design approved yet.
 - Reverse proxy forwarded headers and logging correctness: approved release
   objective; no detailed design approved yet.
 

@@ -98,6 +98,8 @@ type RuntimeInfo struct {
 	DNSAddr             string
 	ConfiguredProxyPort int
 	ProxyFallbackReason string
+	// ProxyPort is the actual bound TCP proxy port, captured with ProxyAddr.
+	ProxyPort int
 }
 
 // NewServer initializes the IPC daemon. configPath is the config file the
@@ -621,6 +623,16 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err = config.ValidateRoute(req.Domain, req.Port); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	proxyPort := s.runtimeInfo.ProxyPort
+	if proxyPort < 1 || proxyPort > 65535 {
+		http.Error(w, "proxy listener metadata unavailable", http.StatusInternalServerError)
+		return
+	}
+	if err = config.ValidateProxyTarget(req.Domain, req.Port, proxyPort); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
