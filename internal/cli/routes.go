@@ -186,9 +186,9 @@ func printRoutes(w io.Writer, routes []daemon.RouteResponse, daemonLive bool) {
 		return
 	}
 	if daemonLive {
-		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\" — no conclusive health observation exists yet; it is not OFFLINE. A conclusive observation may come from proxied traffic or 'devtether routes --check'; not every proxied request is conclusive.")
+		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\" — it is not OFFLINE.\nA conclusive observation may come from proxied traffic or 'devtether routes --check';\nnot every proxied request is conclusive.")
 	} else {
-		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\"; it is not OFFLINE. This listing comes from devtether.yaml only — health observations require the running daemon (start it with 'devtether up'). With the daemon running, a conclusive observation may come from proxied traffic or 'devtether routes --check'.")
+		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\"; it is not OFFLINE.\nThis listing comes from devtether.yaml only —\nstart the daemon with 'devtether up' for health observations.\nWith the daemon running, 'devtether routes --check' or proxied traffic\nmay be conclusive, but not every proxied request is conclusive.")
 	}
 }
 
@@ -277,9 +277,9 @@ func runRoutesAdd(cmd *cobra.Command, args []string) error {
 	case "online":
 		_, _ = fmt.Fprintln(out, "Initial health: ONLINE — the backend accepted a connection.")
 	case "offline":
-		_, _ = fmt.Fprintln(out, "Initial health: OFFLINE — the backend is unreachable (the route stays registered; re-check with 'devtether routes --check' once it is up).")
+		_, _ = fmt.Fprintln(out, "Initial health: OFFLINE — the backend is unreachable\n  (the route stays registered; re-check with 'devtether routes --check' once it is up).")
 	default:
-		_, _ = fmt.Fprintln(out, "Initial health: UNKNOWN — no conclusive observation yet; it stays UNKNOWN until a conclusive observation is recorded from proxied traffic or 'devtether routes --check'.")
+		_, _ = fmt.Fprintln(out, "Initial health: UNKNOWN — no conclusive observation yet;\n  it stays UNKNOWN until a conclusive observation is recorded from proxied traffic\n  or 'devtether routes --check'.")
 	}
 	return nil
 }
@@ -336,7 +336,7 @@ func runRoutesRemove(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 	switch target.Type {
 	case "static":
-		_, _ = fmt.Fprintf(out, "Warning: %s is a static route from devtether.yaml — removal affects only the running daemon; the route returns on restart and the file is not modified.\n", domain)
+		_, _ = fmt.Fprintf(out, "Warning: %s is a static route from devtether.yaml — removal affects only the running daemon.\n", domain)
 	case "live":
 		_, _ = fmt.Fprintf(out, "Warning: %s is a live route — it is ephemeral and will not return after a daemon restart.\n", domain)
 	}
@@ -380,6 +380,13 @@ func confirmRouteRemoval(out io.Writer, domain string, target *daemon.RouteRespo
 		_, _ = fmt.Fprintln(out)
 		_, _ = fmt.Fprintf(out, "Confirmation aborted: %v\n", err)
 		return false
+	}
+	// The prompt has no trailing newline and relies on terminal echo to end
+	// the line. When stdout is redirected while stdin stays a TTY that echo
+	// never reaches out, so terminate the line here to keep the result from
+	// being concatenated onto the prompt.
+	if !isTerminal(out) {
+		_, _ = fmt.Fprintln(out)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"

@@ -2122,3 +2122,83 @@ above 1024 active target URLs. Verification after corrections: `gofmt`; focused
 `go test`; `PATH=$HOME/go/bin:$PATH make test` → 8 passed / 0 skipped;
 `git diff --check` clean. Linux runtime only; darwin/arm64 remains
 cross-compile evidence.
+
+## UX refinement audit and approved plan (supporting task, via Devin)
+
+Differential audit of `origin/main` (`ff7d6be`) against `origin/develop`
+(`f05b76e`, == `feature/devin`) using freshly built binaries of each revision in
+isolated configs/runtime dirs with controlled loopback backends. Evidence:
+312 captured stdout/stderr/exit-code files under `/tmp/qa/evidence` (session
+artifact, not committed).
+
+Classified findings (A = beta.8-introduced, in scope; C = pre-existing minor,
+deferred):
+
+- **A1 (low):** `routes remove` of a static route prints the
+  restart/file-not-modified fact twice (Warning + success line).
+  `internal/cli/routes.go`.
+- **A2 (low):** config-only `routes` UNKNOWN footnote is a ~290-character
+  single paragraph shown on every daemon-less listing; it also lacked the
+  "not every proxied request is conclusive" precision. `internal/cli/routes.go`.
+- **A3 (low):** proxy 404 error-page hint is ~330 characters with a nested
+  parenthetical and an ambiguous removed-route sentence. `internal/proxy/handler.go`.
+- **C (deferred, byte-identical in main and develop):** `up` emits `\r` +
+  trailing spaces after "Started"; `dnsUnavailableNotice` is dead code because
+  `dnsServer.Listen` is fail-fast before `printStartupSummary`; doctor
+  stopped-mode DNS warning is long but test-pinned and severity-preserving;
+  `routes --check` exit 2 prints `Error: …` via generic `main.go` plumbing
+  (`ExitError` is used only there) — deferred to preserve the exit-code contract.
+
+Independent pre-mortem reviewer `devin-f5540be22a8944929bcef0011c5f03ed`
+verdict: **approve-with-changes**; no missed HIGH/MEDIUM in-scope regression.
+It caught two test-pin corrections (fallback footnote must keep `With the
+daemon running`; 404 hint must keep the removed-route-returns-on-restart fact).
+Owner approved the plan with two wording corrections: the fallback UNKNOWN
+guidance must not imply every proxied request is conclusive, and the 404
+guidance must state removed static routes return on restart while removed live
+routes do not. Owner also directed concise readable wording over rigid test
+phrasing, updating assertions where needed without weakening coverage.
+
+Approved minimal plan (presentation strings only; no behavior, exit-code,
+health, probe, doctor-severity, or proxy-transport change):
+
+1. `internal/cli/routes.go` — shorten both UNKNOWN footnotes; drop the
+   duplicated clause from the static-remove Warning (success line keeps the
+   restart/file fact once).
+2. `internal/proxy/handler.go` — tighten the 404 hint while retaining the
+   required tokens and the static-vs-live removal semantics.
+
+QA evidence, independent final review, owner QA script, and the single
+`refactor(ux): refine CLI output and proxy error pages` commit are recorded
+below as they complete.
+
+## UX refinement QA and review record (supporting task, via Devin)
+
+Implementation (6 files, presentation strings only; no logic, exit-code,
+health, probe, doctor-severity, or proxy-transport change):
+`internal/cli/routes.go`, `internal/cli/routes_test.go`,
+`internal/cli/doctor.go`, `internal/proxy/handler.go`,
+`internal/proxy/handler_test.go`, plus this append-only record.
+
+Owner-directed scope addition during QA: beta.8-introduced long unbroken
+prose lines were wrapped with explicit line breaks (both `routes` UNKNOWN
+footnotes, `routes add` OFFLINE/UNKNOWN health lines, doctor System DNS
+warning). Every test-pinned substring remains contiguous on one line. The
+pre-existing `up` "Started" `\r` spinner is byte-identical in `main` and was
+documented as a deferral for a future release, not changed.
+
+Verification: `gofmt` clean; `go test -race -count=1 ./...` PASS; `go vet`
+clean; `go mod verify` clean; `git diff --check` clean; `make test` 8 passed /
+0 skipped using CI-pinned golangci-lint v2.15.0 and govulncheck v1.7.0.
+Browser error pages verified with real HTTP + headless-Chrome CDP screenshots
+(light/dark, desktop/narrow) for 404 and 502; HTML escaping via `html/template`.
+Candidate E2E harness: 75 evidence files; `routes --check` exit contract
+(0/1/2), TTY confirmation, and NO_COLOR/no-ANSI confirmed unchanged.
+
+Independent final review `devin-133e557bc12e4dd9b8d00739b9861481`: APPROVE on
+the initial diff and APPROVE on the line-break delta; three cosmetic
+non-blocking nits (Warning pre-confirmation explicitness; two wording nits).
+
+Owner QA harness `/tmp/qa/owner_qa.sh` executed against the candidate binary:
+8 PASS / 0 FAIL / 0 SKIP (footnote wraps, add-health wrap, static-remove
+dedupe, `--check` exit 2/1, 404 static-vs-live hint, doctor wrap).

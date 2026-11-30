@@ -461,7 +461,7 @@ func doctorStoppedDNSCheck(ctx context.Context, out io.Writer, cfg *config.Confi
 	default:
 		resolution = fmt.Sprintf("system resolver resolves representative test route %s to %s", domain, strings.Join(addrs, ", "))
 	}
-	printWarn(out, "System DNS", "embedded DNS requires a running daemon; "+resolution)
+	printWarn(out, "System DNS", "embedded DNS requires a running daemon;\n    "+resolution)
 	*warnings++
 }
 

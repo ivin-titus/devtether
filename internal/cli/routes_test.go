@@ -128,7 +128,7 @@ func TestPrintRoutesFallbackFootnote(t *testing.T) {
 	if !strings.Contains(out, "not yet checked") || !strings.Contains(out, "not OFFLINE") {
 		t.Fatalf("fallback footnote lost UNKNOWN precision:\n%s", out)
 	}
-	for _, want := range []string{"devtether.yaml only", "devtether up"} {
+	for _, want := range []string{"devtether.yaml only", "devtether up", "not every proxied request is conclusive"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("fallback footnote missing %q:\n%s", want, out)
 		}
@@ -486,7 +486,7 @@ func TestRoutesRemoveStaticAndLiveWithYes(t *testing.T) {
 	if err := runRoutesRemove(removeCmd(&buf, "", true), []string{"static.localhost"}); err != nil {
 		t.Fatalf("remove static: %v", err)
 	}
-	if !strings.Contains(buf.String(), "returns on restart") {
+	if !strings.Contains(buf.String(), "static route from devtether.yaml") || !strings.Contains(buf.String(), "returns on daemon restart") {
 		t.Fatalf("missing static warning:\n%s", buf.String())
 	}
 	buf.Reset()

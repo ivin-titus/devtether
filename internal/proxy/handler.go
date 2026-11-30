@@ -197,9 +197,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Hint: &ErrorHint{
 				Title: "Route Not Registered",
 				Message: "Static routes come from devtether.yaml; live routes are added at runtime. " +
-					"Check devtether.yaml for a static route (a route removed at runtime returns on daemon restart), " +
-					"or create a live route with 'devtether routes add <domain> <port>'. " +
-					"Run 'devtether routes' to see what the daemon has registered.",
+					"Check devtether.yaml for a static route, or add a live route with 'devtether routes add <domain> <port>'. " +
+					"A removed static route returns on daemon restart; a removed live route does not. " +
+					"Run 'devtether routes' to see registered routes.",
 			},
 		})
 		return

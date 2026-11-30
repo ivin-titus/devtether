@@ -13,3 +13,10 @@ func isTTY(r io.Reader) bool {
 	f, ok := r.(*os.File)
 	return ok && term.IsTerminal(int(f.Fd()))
 }
+
+// isTerminal reports whether w is an interactive terminal. Non-file writers
+// (buffers, pipes) are treated as non-interactive.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}

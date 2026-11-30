@@ -446,6 +446,7 @@ func TestRouteNotFoundPage(t *testing.T) {
 		"devtether routes add",
 		"devtether routes",
 		"restart",
+		"removed live route does not",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("404 page missing %q:\n%s", want, page)
