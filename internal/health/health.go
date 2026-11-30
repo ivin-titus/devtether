@@ -166,6 +166,20 @@ func (t *Tracker) ObserveNow(domain string, inc uint64, o Observation) bool {
 	return t.Observe(domain, inc, t.Next(), o)
 }
 
+// ObservationFor returns the stored observation for domain when inc is the
+// live incarnation. ok is false when the incarnation is not live (removed
+// or replaced) or no observation has been recorded for it — either way the
+// incarnation has no current conclusive health to report.
+func (t *Tracker) ObservationFor(domain string, inc uint64) (Observation, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.cur[domain] != inc {
+		return Observation{}, false
+	}
+	o, ok := t.obs[domain]
+	return o, ok
+}
+
 // Snapshot returns the latest observation for each domain, sorted by domain.
 // Domains with no observation report StatusUnknown.
 func (t *Tracker) Snapshot(domains []string) []CheckResult {

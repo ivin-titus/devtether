@@ -52,10 +52,10 @@ on the next daemon start because devtether.yaml is never modified.
 Health status is observational and separate from route registration and
 DNS resolution: a route can be registered and resolvable while its backend
 health is still UNKNOWN. UNKNOWN means "not yet checked" — no conclusive
-health observation exists yet; it is not OFFLINE. Live routes added after
-startup do not receive the daemon's startup health check. A conclusive
-observation may come from proxied traffic or an explicit 'routes --check';
-not every proxied request produces a conclusive observation.
+health observation exists yet; it is not OFFLINE. Static routes are probed
+once at daemon startup; live routes are probed once when added. A
+conclusive observation may also come from proxied traffic or an explicit
+'routes --check'; not every proxied request produces a conclusive observation.
 
 With --check, asks the daemon to probe every active route's backend once
 and prints TCP connection latency per route. Requires a running daemon.
@@ -80,7 +80,7 @@ func runRoutes(cmd *cobra.Command, args []string) error {
 			sort.Slice(routes, func(i, j int) bool {
 				return routes[i].Domain < routes[j].Domain
 			})
-			printRoutes(cmd.OutOrStdout(), routes)
+			printRoutes(cmd.OutOrStdout(), routes, true)
 			return nil
 		}
 
@@ -121,7 +121,7 @@ func runRoutes(cmd *cobra.Command, args []string) error {
 	sort.Slice(configRoutes, func(i, j int) bool {
 		return configRoutes[i].Domain < configRoutes[j].Domain
 	})
-	printRoutes(cmd.OutOrStdout(), configRoutes)
+	printRoutes(cmd.OutOrStdout(), configRoutes, false)
 	return nil
 }
 
@@ -160,7 +160,7 @@ func runRoutesCheck(cmd *cobra.Command) error {
 	return nil
 }
 
-func printRoutes(w io.Writer, routes []daemon.RouteResponse) {
+func printRoutes(w io.Writer, routes []daemon.RouteResponse, daemonLive bool) {
 	if len(routes) == 0 {
 		_, _ = fmt.Fprintln(w, "No active routes.")
 		return
@@ -182,8 +182,13 @@ func printRoutes(w io.Writer, routes []daemon.RouteResponse) {
 			r.Domain, r.Port, r.Type, status, lastChecked(r.LastChecked))
 	}
 	_ = tw.Flush()
-	if unknown {
+	if !unknown {
+		return
+	}
+	if daemonLive {
 		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\" — no conclusive health observation exists yet; it is not OFFLINE. A conclusive observation may come from proxied traffic or 'devtether routes --check'; not every proxied request is conclusive.")
+	} else {
+		_, _ = fmt.Fprintln(w, "\nUNKNOWN means \"not yet checked\"; it is not OFFLINE. This listing comes from devtether.yaml only — health observations require the running daemon (start it with 'devtether up'). With the daemon running, a conclusive observation may come from proxied traffic or 'devtether routes --check'.")
 	}
 }
 
@@ -228,9 +233,11 @@ fallback because live routes are never written to devtether.yaml.
 
 Live routes are discarded when the daemon stops — re-add them after a
 restart (or define them under "routes:" in devtether.yaml for static
-routes). Health starts UNKNOWN until a conclusive observation is recorded
-from proxied traffic or 'routes --check'; adding a route does not verify
-the backend.`,
+routes). The daemon performs one bounded TCP health probe when the route
+is added and reports the resulting health immediately; the probe never
+affects registration. Health stays UNKNOWN until a conclusive observation
+is recorded — from the add-time probe, proxied traffic, or 'routes
+--check'; not every proxied request is conclusive.`,
 	Args: cobra.ExactArgs(2),
 	RunE: runRoutesAdd,
 }
@@ -266,7 +273,14 @@ func runRoutesAdd(cmd *cobra.Command, args []string) error {
 	_, _ = fmt.Fprintf(out, "Added live route %s → 127.0.0.1:%d to the running daemon\n",
 		route.Domain, route.Port)
 	_, _ = fmt.Fprintln(out, "Live routes are ephemeral: discarded on daemon stop, never written to devtether.yaml.")
-	_, _ = fmt.Fprintln(out, "Health starts UNKNOWN until a conclusive observation is recorded from proxied traffic or 'devtether routes --check'.")
+	switch route.Status {
+	case "online":
+		_, _ = fmt.Fprintln(out, "Initial health: ONLINE — the backend accepted a connection.")
+	case "offline":
+		_, _ = fmt.Fprintln(out, "Initial health: OFFLINE — the backend is unreachable (the route stays registered; re-check with 'devtether routes --check' once it is up).")
+	default:
+		_, _ = fmt.Fprintln(out, "Initial health: UNKNOWN — no conclusive observation yet; it stays UNKNOWN until a conclusive observation is recorded from proxied traffic or 'devtether routes --check'.")
+	}
 	return nil
 }
 

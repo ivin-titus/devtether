@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -531,5 +532,267 @@ func TestHandleRoutesIncludesIncarnation(t *testing.T) {
 	}
 	if got := uint64(rows[0]["incarnation"].(float64)); got != inc {
 		t.Fatalf("incarnation: got %d, want %d", got, inc)
+	}
+}
+
+// TestPostRoutesInitialProbe pins the add-time health probe: a successful
+// addition probes exactly the new route's backend once, the 201 response
+// reports the observation, and the tracker records it — while a backend
+// failure never gates registration.
+func TestPostRoutesInitialProbe(t *testing.T) {
+	live, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = live.Close() }()
+	livePort := live.Addr().(*net.TCPAddr).Port
+
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+
+	// Reachable backend → online in both the response and the tracker.
+	rec := postRoutes(s, fmt.Sprintf(`{"domain":"up.localhost","port":%d}`, livePort), testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("online add: got %d, want 201: %s", rec.Code, rec.Body)
+	}
+	var up RouteResponse
+	if err := json.NewDecoder(rec.Body).Decode(&up); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if up.Status != string(health.StatusOnline) || up.LastChecked == "" {
+		t.Fatalf("online add must report online with a timestamp: %+v", up)
+	}
+	if got := tr.Snapshot([]string{"up.localhost"})[0].Status; got != health.StatusOnline {
+		t.Fatalf("tracker: got %s, want online", got)
+	}
+
+	// Unreachable backend → offline, but the route is still registered.
+	rec = postRoutes(s, fmt.Sprintf(`{"domain":"down.localhost","port":%d}`, freePort(t)), testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("offline add: got %d, want 201: %s", rec.Code, rec.Body)
+	}
+	var down RouteResponse
+	if err := json.NewDecoder(rec.Body).Decode(&down); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if down.Status != string(health.StatusOffline) {
+		t.Fatalf("offline add must report offline: %+v", down)
+	}
+	if _, ok := e.Resolve("down.localhost"); !ok {
+		t.Fatal("unreachable backend must not prevent registration")
+	}
+	obs := tr.Snapshot([]string{"down.localhost"})[0].Observation
+	if obs.Status != health.StatusOffline || obs.Reason == "" {
+		t.Fatalf("tracker: got %+v, want offline with reason", obs)
+	}
+}
+
+// TestPostRoutesProbesOnlyNewRoute: adding one route must not probe or
+// disturb the health state of any other registered route.
+func TestPostRoutesProbesOnlyNewRoute(t *testing.T) {
+	live, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = live.Close() }()
+
+	e := newEngine(t, "static.localhost", freePort(t))
+	s, tr := newMutServer(e) // registers static.localhost; never probed
+
+	rec := postRoutes(s, fmt.Sprintf(`{"domain":"live.localhost","port":%d}`, live.Addr().(*net.TCPAddr).Port), testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add: got %d: %s", rec.Code, rec.Body)
+	}
+	snap := tr.Snapshot([]string{"static.localhost", "live.localhost"})
+	byDomain := map[string]health.Observation{}
+	for _, res := range snap {
+		byDomain[res.Domain] = res.Observation
+	}
+	if byDomain["live.localhost"].Status != health.StatusOnline {
+		t.Fatalf("new route: got %s, want online", byDomain["live.localhost"].Status)
+	}
+	if pre := byDomain["static.localhost"]; pre.Status != health.StatusUnknown || !pre.CheckedAt.IsZero() {
+		t.Fatalf("pre-existing route must stay unprobed: %+v", pre)
+	}
+}
+
+// TestPostRoutesRejectedAddsDoNotProbe: duplicate and invalid additions
+// return before the probe path, so they never write health state. A
+// duplicate carrying a *reachable* port must not flip the original route's
+// recorded offline observation.
+func TestPostRoutesRejectedAddsDoNotProbe(t *testing.T) {
+	live, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = live.Close() }()
+
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+
+	rec := postRoutes(s, fmt.Sprintf(`{"domain":"app.localhost","port":%d}`, freePort(t)), testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add: got %d: %s", rec.Code, rec.Body)
+	}
+	before := tr.Snapshot([]string{"app.localhost"})[0].Observation
+	if before.Status != health.StatusOffline {
+		t.Fatalf("setup: got %s, want offline", before.Status)
+	}
+
+	if dup := postRoutes(s, fmt.Sprintf(`{"domain":"app.localhost","port":%d}`, live.Addr().(*net.TCPAddr).Port), testNonce); dup.Code != http.StatusConflict {
+		t.Fatalf("duplicate: got %d, want 409", dup.Code)
+	}
+	if bad := postRoutes(s, `{"domain":"app.localhost","port":0}`, testNonce); bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid: got %d, want 400", bad.Code)
+	}
+	after := tr.Snapshot([]string{"app.localhost"})[0].Observation
+	if after.Status != health.StatusOffline || !after.CheckedAt.Equal(before.CheckedAt) {
+		t.Fatalf("rejected adds probed: before %+v, after %+v", before, after)
+	}
+}
+
+// TestPostRoutesInconclusiveProbePreservesUnknown: an inconclusive probe
+// (unknown) is reported on the wire but never written to the tracker —
+// the route keeps pristine unknown semantics.
+func TestPostRoutesInconclusiveProbePreservesUnknown(t *testing.T) {
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+	s.probe = func(context.Context, string) health.Observation {
+		return health.Observation{Status: health.StatusUnknown, CheckedAt: time.Now()}
+	}
+
+	rec := postRoutes(s, `{"domain":"app.localhost","port":3000}`, testNonce)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add: got %d: %s", rec.Code, rec.Body)
+	}
+	var rr RouteResponse
+	if err := json.NewDecoder(rec.Body).Decode(&rr); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rr.Status != string(health.StatusUnknown) {
+		t.Fatalf("wire: got %q, want unknown", rr.Status)
+	}
+	// Nothing was recorded, so the response must not claim a check time —
+	// consistent with GET /routes, which omits lastChecked here.
+	if rr.LastChecked != "" {
+		t.Fatalf("inconclusive probe must not report lastChecked: %q", rr.LastChecked)
+	}
+	got := tr.Snapshot([]string{"app.localhost"})[0].Observation
+	if got.Status != health.StatusUnknown || !got.CheckedAt.IsZero() {
+		t.Fatalf("inconclusive probe must not write tracker state: %+v", got)
+	}
+}
+
+// TestPostRoutesDelayedProbeCannotOverwriteReplacement: a probe that began
+// for the old incarnation and completes after remove→re-add must not
+// overwrite the replacement's health. Channel-gated — no sleeps.
+func TestPostRoutesDelayedProbeCannotOverwriteReplacement(t *testing.T) {
+	live, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = live.Close() }()
+	livePort := live.Addr().(*net.TCPAddr).Port
+	deadPort := freePort(t)
+	deadAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(deadPort))
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+	s.probe = func(ctx context.Context, addr string) health.Observation {
+		if addr == deadAddr {
+			close(started)
+			<-release
+			return health.Observation{Status: health.StatusOffline, CheckedAt: time.Now(), Reason: "connection refused"}
+		}
+		return health.Probe(ctx, addr)
+	}
+
+	recCh := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		recCh <- postRoutes(s, fmt.Sprintf(`{"domain":"app.localhost","port":%d}`, deadPort), testNonce)
+	}()
+	<-started // first probe in flight, generation already allocated
+
+	// The route is replaced while the first probe is blocked.
+	firstInc := e.GetAllRoutes()[0].Incarnation
+	if rec := deleteRoute(s, "app.localhost", fmt.Sprintf("inc=%d", firstInc), testNonce); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: got %d, want 204", rec.Code)
+	}
+	rec2 := postRoutes(s, fmt.Sprintf(`{"domain":"app.localhost","port":%d}`, livePort), testNonce)
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("re-add: got %d: %s", rec2.Code, rec2.Body)
+	}
+	var second RouteResponse
+	if err := json.NewDecoder(rec2.Body).Decode(&second); err != nil {
+		t.Fatalf("decode re-add: %v", err)
+	}
+	if second.Status != string(health.StatusOnline) {
+		t.Fatalf("re-add wire: got %q, want online", second.Status)
+	}
+
+	close(release)
+	rec1 := <-recCh
+	// The first request's incarnation is gone, so its 201 reports unknown —
+	// the rejected probe result is never presented as route health.
+	var first RouteResponse
+	if err := json.NewDecoder(rec1.Body).Decode(&first); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if first.Status != string(health.StatusUnknown) {
+		t.Fatalf("first add wire: got %q, want unknown (rejected observation)", first.Status)
+	}
+	if first.LastChecked != "" {
+		t.Fatalf("rejected observation must not report lastChecked: %q", first.LastChecked)
+	}
+	// …and its observation must never reach the replacement incarnation.
+	if got := tr.Snapshot([]string{"app.localhost"})[0].Status; got != health.StatusOnline {
+		t.Fatalf("stale probe overwrote replacement health: %s", got)
+	}
+}
+
+// TestPostRoutesProbeGenerationAllocatedAtStart: the probe's generation is
+// allocated when the probe *begins*, so a later-started observation (e.g.
+// proxy traffic) that completes first cannot be clobbered by the slower
+// add-time probe — even for the same incarnation. Channel-gated.
+func TestPostRoutesProbeGenerationAllocatedAtStart(t *testing.T) {
+	deadPort := freePort(t)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	e := router.NewEngine()
+	s, tr := newMutServer(e)
+	s.probe = func(context.Context, string) health.Observation {
+		close(started)
+		<-release
+		return health.Observation{Status: health.StatusOffline, CheckedAt: time.Now(), Reason: "connection refused"}
+	}
+
+	recCh := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		recCh <- postRoutes(s, fmt.Sprintf(`{"domain":"app.localhost","port":%d}`, deadPort), testNonce)
+	}()
+	<-started
+
+	// A newer observation begins (and completes) while the probe is blocked.
+	inc := e.GetAllRoutes()[0].Incarnation
+	if !tr.ObserveNow("app.localhost", inc, health.Observation{Status: health.StatusOnline, CheckedAt: time.Now()}) {
+		t.Fatal("newer observation should apply")
+	}
+
+	close(release)
+	rec := <-recCh
+	// The stale probe is rejected by generation ordering; the 201 reads back
+	// the tracker's current observation, i.e. the newer online one.
+	var rr RouteResponse
+	if err := json.NewDecoder(rec.Body).Decode(&rr); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rr.Status != string(health.StatusOnline) {
+		t.Fatalf("superseded probe must not be reported: got %q, want online", rr.Status)
+	}
+	if got := tr.Snapshot([]string{"app.localhost"})[0].Status; got != health.StatusOnline {
+		t.Fatalf("stale-generation probe overwrote newer observation: %s", got)
 	}
 }

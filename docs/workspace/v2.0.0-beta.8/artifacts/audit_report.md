@@ -1127,7 +1127,285 @@ verification (PR-time CI will exercise the `macos-latest` matrix), owner
 local-run verification, owner acceptance, owner-signed squash integration.
 The security finding is NOT marked owner-accepted; beta.8 remains open.
 
-## §2 Findings log
+**Follow-up (2026-11-28, supersedes the outstanding-items list above, not the
+verdict):** owner acceptance and integration have since occurred — the branch
+was consolidated into the owner-signed commit `be6d5b6` on `develop`, and CI
+(including the `macos-latest` matrix) is green on that exact commit. Owner
+local-run verification of the integrated tree is not separately recorded.
+See §1r.
+
+## §1r Owner integration and baseline reconciliation (2026-11-28, Devin)
+
+Post-integration reconciliation pass on the resumed development cycle. No
+production or test code changed; this is not a new audit of implementation
+correctness — it records verified repository state and supersedes the
+pre-integration status in §1q without rewriting that record.
+
+### Verified repository state
+
+- `origin/develop` = `origin/feature/devin` =
+  `be6d5b68b1704ba56e88643925094b9748c9a89f` (`be6d5b6`,
+  `fix(security): harden daemon filesystem paths`), authored and GPG-signed
+  by the owner 2026-11-12; GitHub reports the signature valid
+  (`verified: true`).
+- `be6d5b6` consolidates the six unsigned `feature/devin` commits audited in
+  §1q (`bcb20c3`, `d99cfff`, `71e9dec`, `1e5f152`, `73a14d6`, `c716f03`).
+  Those SHAs — and the earlier integration commits `0d9b145` and `9e1e86f` —
+  are unreachable in current history: historical provenance only.
+- The security remediation is therefore no longer awaiting branch
+  integration. Per the acceptance convention (`docs/workspace/README.md` §2)
+  the owner-signed merge into `develop` is the acceptance gate, and it has
+  passed.
+- CI evidence applies to the exact consolidated commit, not a superseded
+  predecessor: GitHub Actions `CI` (Test ubuntu-latest, Test macos-latest,
+  Lint & Module Hygiene, Security & Vulnerability) and `CodeQL` all
+  `success` on `be6d5b6` (runs of 2026-11-12). For contrast, CI on the
+  superseded `0d9b145` failed and on `9e1e86f` passed — neither is current.
+- The `macos-latest` matrix execution is the first actual macOS runtime
+  evidence for this work, closing the §1o/§1q "cross-compilation only" gap
+  at CI level. Scope precision: CI runs the standard test suite; root-gated
+  tests (`TestForeignOwnedLeafRejectedReal`, `TestRootOwnedSystemAlias`)
+  skip without privilege, so their behavior on macOS remains unexecuted.
+- Owner local-run verification of the integrated tree is not separately
+  recorded.
+
+### Re-confirmation against source at `be6d5b6` (this pass)
+
+- `internal/cli/logfile.go`: descriptor-relative safe-open (`Openat` +
+  `O_NOFOLLOW` + post-open `Fstat`; ownership, regular-file type, hard-link
+  count, and permission validation) shared by `daemonize()` writes,
+  `lastStartupError()` reads, and `devtether logs` reads; actionable UID
+  ownership-mismatch diagnostics present.
+- `internal/daemon/securepath.go`: per-UID runtime-directory isolation and
+  secure resolution; clients never create missing runtime directories
+  (`ErrNoRuntimeDir`); trusted root-owned system symlink aliases supported;
+  `internal/daemon/client_test.go` carries the absent-leaf no-dial
+  regression test.
+- Portable `unix.Stat_t` test fixtures and filesystem security regression
+  tests present (`logfile_test.go` 23 tests, `securepath_test.go` 16 tests).
+- `go.mod`: `go 1.27.4`; `golang.org/x/sys v0.49.0` is a direct dependency.
+- `scripts/test.sh` tracked mode 100755.
+- `doctor` checks availability of the configured DNS bind address.
+
+### Verification executed (this pass, Linux amd64, unprivileged)
+
+- `make test` on `feature/devin` @ `be6d5b6`: **6 passed, 2 skipped**
+  (golangci-lint and govulncheck not installed locally — environmental;
+  both run in CI and pass on this commit). Root-gated tests skip.
+- `git diff --check`: clean.
+
+### Status
+
+Integrated and CI-verified. Outstanding for beta.8 (unchanged in nature):
+abnormal-case QA in final pre-release QA, the CHANGELOG beta.8 entry at the
+release gate, and the remaining-work inventory in the tracker (including
+the deferred D-1 IPC socket-loss recovery, recorded there 2026-11-28).
+Beta.8 remains open.
+
+## §1s Live-route initial health probe + config-fallback guidance (2026-11-28, Devin)
+
+Owner-directed batch after the baseline reconciliation report: one bounded
+initial health probe per successful live-route addition, plus correction of
+the UNKNOWN footnote in config-fallback mode (§1k observation 3). Scope and
+boundaries per the owner's batch brief; D-1 and the security remediation are
+explicitly untouched.
+
+### Pre-mortem (before editing)
+
+Chosen shape: inside `handleRouteCreate`, strictly after `engine.AddRoute`
+succeeds and `tracker.Register(domain, inc)` completes — allocate the
+generation when the probe operation begins (`tracker.Next()`, the same
+discipline as `checkAll`), run one synchronous `health.Probe` against
+`127.0.0.1:<port>` under the request context, record via `Observe` only when
+conclusive (non-unknown), and reflect the observation in the 201 response's
+existing `status`/`lastChecked` fields instead of the hardcoded `unknown`.
+No goroutine, no scheduler, no new state.
+
+Examined failure modes:
+
+- **Concurrent removal mid-probe:** `Unregister` tombstones the incarnation;
+  the delayed `Observe` carries the retired incarnation and is rejected
+  (`cur[domain] != inc`). No write against a dead route.
+- **Remove→re-add mid-probe:** the replacement registers a fresh incarnation
+  whose own probe allocates a later generation; the stale probe is rejected
+  by incarnation (and would lose on generation regardless). Mirrors
+  `TestCheckAllProbeAfterReplacementRejected`.
+- **Proxy-traffic interleaving:** proxy observations allocate their
+  generation at request start, so a later-started operation always wins over
+  an earlier-started slower one regardless of completion order. Mirrors
+  `TestCheckAllStaleProbeCannotClobber`. No incorrect supersession possible.
+- **Client cancellation mid-probe:** `r.Context()` dies, `Probe` reports
+  unknown, nothing is recorded — UNKNOWN semantics preserved. Registration
+  is already committed and never rolled back; the client may miss the 201,
+  a pre-existing property of any post-commit IPC failure, bounded here to a
+  ≤200 ms window. The route remains discoverable via `routes`/`--check`.
+- **Unreachable backend:** dial refusal records `offline` with the existing
+  reason classification; the add still returns 201. Backend availability
+  never gates registration.
+- **Duplicate/invalid additions:** every rejection path (400 strict JSON /
+  route validation, 409 conflict, 413 oversized) returns before `AddRoute`
+  succeeds; the probe sits strictly after the success path, so no probe is
+  ever initiated for a rejected addition.
+- **Latency budget:** the probe is bounded by health's 200 ms probe timeout;
+  the AddRoute IPC client timeout is 5 s and the daemon write timeout 15 s.
+  Loopback-only dialing; no network egress. No router or tracker lock is
+  held during network I/O — `Probe` writes no shared state, and `Observe`
+  takes the tracker mutex only after the dial completes.
+- **Ordering-discipline regression risk:** if the generation were allocated
+  at probe completion instead of probe start, a slow probe could clobber a
+  newer proxy observation. The implementation allocates at start; a
+  channel-gated probe seam (mirroring `checkAll`'s injectable probe, nil-
+  defaulted to `health.Probe` so struct-literal `Server` construction in
+  existing tests is unaffected) pins this deterministically without sleeps.
+- **Response contract:** `RouteResponse` gains no fields; `status` simply
+  carries real data. CLI success contract (exit 0, confirmation lines)
+  preserved; only the health guidance line changes, as the brief directs.
+- **Non-goals respected:** no polling, no background monitoring, no retry
+  scheduler, no persistence, no dependencies, no tracker refactor, no
+  static-route mutation-semantics change, no IPC migration.
+- **Standards/ADR check:** no new endpoint or auth surface (runs inside the
+  existing nonce-gated handler; ADR-003 unaffected); fresh dialer per probe,
+  no cross-request state (ADR-009); loopback-only, explicit timeouts,
+  context propagated; stdlib only; SoC preserved (daemon orchestrates,
+  health probes, cli renders).
+
+**Conclusion:** fits the existing architecture without changing security or
+concurrency contracts — proceed with the minimal implementation per the
+brief. No material design decision requires owner review; the one judgment
+call (201 response now reports the probe-derived status instead of a
+hardcoded `unknown`) is recorded here for owner attention.
+
+### Implementation + verification
+
+Changed files (production/docs):
+
+- `internal/daemon/daemon.go` — `Server` gains a nil-defaulted `probe` test
+  seam (mirrors `checkAll`'s injectable probe); `handleRouteCreate` runs one
+  bounded synchronous probe strictly after `AddRoute`+`Register` succeed,
+  generation allocated at probe start, conclusive results recorded via
+  `Observe` under the returned incarnation. The normalize-once cleanup
+  inside the same hunk removes a duplicated `NormalizeHost` call. (The 201
+  response construction was corrected during pre-push review — see below.)
+- `internal/health/health.go` — adds `Tracker.ObservationFor(domain, inc)`,
+  an incarnation-scoped read used by the corrected 201 response (added
+  during pre-push review).
+- `internal/cli/routes.go` — `printRoutes` gains a `daemonLive` parameter;
+  the config-fallback footnote now states the listing is devtether.yaml-only
+  and that observations require the running daemon (`devtether up`), instead
+  of pointing at daemon-dependent sources unconditionally. `runRoutesAdd`
+  reports the probe result (ONLINE/OFFLINE/inconclusive-UNKNOWN); `routes`
+  and `routes add` help text describe the add-time probe.
+- `README.md`, `docs/architecture.md` §9 — health-source documentation
+  updated (four tracker sources; add-time probe).
+
+Regression tests added:
+
+- `internal/daemon/daemon_test.go`: `TestPostRoutesInitialProbe` (reachable
+  → online in response+tracker; unreachable → offline with reason, route
+  still registered), `TestPostRoutesProbesOnlyNewRoute` (pre-existing route
+  stays pristine-unknown), `TestPostRoutesRejectedAddsDoNotProbe`
+  (duplicate/invalid additions write nothing; a duplicate carrying a
+  reachable port does not flip the original offline observation),
+  `TestPostRoutesInconclusiveProbePreservesUnknown` (unknown never written),
+  `TestPostRoutesDelayedProbeCannotOverwriteReplacement` (channel-gated
+  remove→re-add mid-probe; stale observation rejected, replacement's online
+  survives), `TestPostRoutesProbeGenerationAllocatedAtStart` (same-
+  incarnation stale-generation rejection — pins the allocate-at-start
+  discipline). Real loopback listeners and channel gating only; no sleeps.
+  Pre-push review extended three of these to pin 201-response semantics
+  (rejected/superseded/inconclusive outcomes).
+- `internal/cli/routes_test.go`: `TestPrintRoutesFallbackFootnote` (fallback
+  guidance accuracy; daemon-mode footnote unchanged);
+  `TestRoutesAddCreatesLiveRoute` now uses a real reachable backend and pins
+  the ONLINE output; new `TestRoutesAddOfflineBackend` pins OFFLINE output,
+  registration survival, and immediate listing accuracy. Existing print
+  tests updated for the `daemonLive` parameter.
+- `internal/health/health_test.go`: `TestObservationFor` (table-driven:
+  live/stale/unknown incarnation, no-observation, replaced-incarnation
+  isolation).
+
+Verification executed (Linux amd64, unprivileged, `feature/devin` @
+`be6d5b6` + this batch, all uncommitted):
+
+- Baseline before edits: `make test` 6 passed / 2 skipped (identical to the
+  reconciliation-pass baseline).
+- After edits: `gofmt` clean on all changed files (`gofmt -l` flags only
+  pre-existing drift in `internal/cli/status.go` and `internal/dns/
+  server.go`, present verbatim at `be6d5b6` and intentionally untouched as
+  out of scope); `go vet ./...` clean; `go test -race` on daemon/cli/health
+  green; golangci-lint v2.15.0 (CI pin) run locally — 0 issues;
+  govulncheck — no vulnerabilities in reachable code; `make test`
+  8 passed / 0 skipped with both tools present; `git diff --check` clean.
+  (The golangci-lint binary was installed via `go install` after the
+  official install script's tarball failed sha256 verification on first
+  download — noted, not security-relevant: module checksum DB verified.)
+- Independent re-read of the changed hunks confirmed: probe strictly after
+  registration success; no router/tracker lock held during the dial; proxy
+  and daemon share one tracker instance in `up.go`, so generation and
+  incarnation ordering span both observation sources; all production
+  `daemon.NewServer` construction leaves the seam nil (real `health.Probe`).
+- Platform note: probe logic is plain loopback TCP — no platform-specific
+  surface; the macOS matrix runs in CI only on push, and nothing is pushed
+  per the batch boundaries, so macOS runtime evidence for this batch is
+  outstanding (same state as the integrated tree per §1r). Root-gated
+  security tests unaffected (no overlap with this batch).
+
+### Pre-push review correction (2026-11-28, Devin)
+
+Owner pre-push review asked for a focused re-examination of the 201
+response when the probe observation is rejected, superseded, or
+inconclusive. Three confirmed defects were found in the initial
+implementation and corrected before commit:
+
+1. **Inconclusive probe reported `lastChecked`.** `health.Probe` returns
+   `StatusUnknown` with `CheckedAt` set (e.g. dial timeout — verified
+   empirically that a dialer timeout satisfies
+   `errors.Is(err, context.DeadlineExceeded)`, so a blackholed backend is
+   inconclusive, not offline). The handler copied `CheckedAt` into the 201
+   even though the observation was deliberately not recorded, so the
+   response showed `status: unknown` with a `lastChecked` that a
+   subsequent `GET /routes` (which reads the tracker) would not have.
+2. **Superseded probe reported as current health.** When a newer
+   observation (proxy traffic or `--check`) completed during the probe
+   window, generation ordering rejected the probe result, but the 201 still
+   reported the probe's status — contradicting the tracker's latest
+   observation for the same incarnation.
+3. **Rejected probe reported for a dead incarnation.** When the route was
+   removed or replaced mid-probe, the 201 of the first creation still
+   reported the probe's conclusive status for an incarnation that no
+   longer existed.
+
+Correction (minimal, no new synchronization): the 201 response now reads
+back the tracker's current observation for the created incarnation via the
+new incarnation-scoped `Tracker.ObservationFor` — the same source of truth
+as `GET /routes`. Rejected, superseded, and inconclusive outcomes therefore
+report `unknown` (or the newer recorded observation) with `lastChecked`
+exactly matching what a listing would show. The CLI's add output was
+reworded from "Initial health probe:" to "Initial health:" because the
+response is the recorded health at creation time, not necessarily the raw
+probe outcome. Regression coverage extended: the inconclusive test now
+pins empty `lastChecked`; the replacement test pins the first 201 as
+`unknown` and the replacement's 201 as `online`; the generation test pins
+the 201 reporting the superseding `online` observation; new
+`TestObservationFor` covers the tracker read.
+
+Scope discipline: no change to probe timing, generation/incarnation
+ordering, locks, IPC schema, or CLI exit contracts; `health.Probe`
+semantics untouched (the dial-timeout → inconclusive classification is
+pre-existing behavior, noted here for owner awareness only).
+
+### Status
+
+Implemented, pre-push-reviewed (one confirmed-defect correction applied,
+see above), and locally verified; committed to `feature/devin` under
+owner authorization (2026-11-28) and pushed to `origin/feature/devin`
+(`3545393` + `58cadbb`). **Owner local-run verification PASSED
+2026-11-29:** live-route health initialization, duplicate rejection,
+removal and re-addition, health transitions, configuration-fallback
+guidance, and ephemeral route behavior all work as expected; local
+`make test` passed all checks; the implementation is accepted by the
+owner. Awaiting integration decision only. The §1k observation-3 polish
+item is resolved by this batch. Beta.8 remains open.
 
 | ID | Severity | Location | Finding | Status |
 |---|---|---|---|---|

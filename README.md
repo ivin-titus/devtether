@@ -147,10 +147,11 @@ next daemon start, while a removed live route stays gone until re-added.
 `devtether routes --check` asks the daemon to probe every active route's
 backend once and prints TCP connection latency per route.
 
-Route health shown by `devtether routes` is observational: a newly
-registered route reports `UNKNOWN` until proxied traffic or an explicit
-check produces an observation. `UNKNOWN` means "not yet checked" — it is
-not the same as `OFFLINE`.
+Route health shown by `devtether routes` is observational: static routes
+are probed once at daemon startup and live routes once when added; beyond
+that, proxied traffic or an explicit check produces observations. A route
+with no conclusive observation reports `UNKNOWN`, which means "not yet
+checked" — it is not the same as `OFFLINE`.
 
 ### Proxy port behavior
 

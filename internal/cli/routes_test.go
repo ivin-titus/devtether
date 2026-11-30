@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestPrintRoutesWithHealth(t *testing.T) {
 		{Domain: "b.localhost", ServiceName: "svc", Port: 8081, Type: "static", Status: "offline"},
 		{Domain: "a.localhost", ServiceName: "svc", Port: 8080, Type: "static", Status: "online",
 			LastChecked: time.Now().Add(-3 * time.Second).UTC().Format(time.RFC3339Nano)},
-	})
+	}, true)
 	out := buf.String()
 	if !strings.Contains(out, "STATUS") || !strings.Contains(out, "CHECKED") {
 		t.Fatalf("missing health columns:\n%s", out)
@@ -79,7 +80,7 @@ func TestPrintRoutesEmptyStatusIsUnknown(t *testing.T) {
 	var buf bytes.Buffer
 	printRoutes(&buf, []daemon.RouteResponse{
 		{Domain: "app.localhost", ServiceName: "static", Port: 8080, Type: "static"},
-	})
+	}, false)
 	if !strings.Contains(buf.String(), "UNKNOWN") {
 		t.Fatalf("config-derived route must render UNKNOWN:\n%s", buf.String())
 	}
@@ -90,7 +91,7 @@ func TestPrintRoutesUnknownFootnote(t *testing.T) {
 	printRoutes(&buf, []daemon.RouteResponse{
 		{Domain: "app.localhost", ServiceName: "live", Port: 3000, Type: "live"},
 		{Domain: "web.localhost", ServiceName: "static", Port: 8080, Type: "static", Status: "online"},
-	})
+	}, true)
 	out := buf.String()
 	if !strings.Contains(out, "UNKNOWN") {
 		t.Fatalf("missing UNKNOWN row:\n%s", out)
@@ -107,9 +108,44 @@ func TestPrintRoutesUnknownFootnote(t *testing.T) {
 	buf.Reset()
 	printRoutes(&buf, []daemon.RouteResponse{
 		{Domain: "web.localhost", ServiceName: "static", Port: 8080, Type: "static", Status: "online"},
-	})
+	}, true)
 	if strings.Contains(buf.String(), "not yet checked") {
 		t.Fatalf("footnote shown without UNKNOWN:\n%s", buf.String())
+	}
+}
+
+// TestPrintRoutesFallbackFootnote pins the config-fallback UNKNOWN
+// guidance: when the listing comes from devtether.yaml (daemon not
+// consulted), the footnote must not point at observation sources that
+// require a running daemon without saying so, and must give the actionable
+// recovery — start the daemon.
+func TestPrintRoutesFallbackFootnote(t *testing.T) {
+	var buf bytes.Buffer
+	printRoutes(&buf, []daemon.RouteResponse{
+		{Domain: "app.localhost", ServiceName: "static", Port: 8080, Type: "static"},
+	}, false)
+	out := buf.String()
+	if !strings.Contains(out, "not yet checked") || !strings.Contains(out, "not OFFLINE") {
+		t.Fatalf("fallback footnote lost UNKNOWN precision:\n%s", out)
+	}
+	for _, want := range []string{"devtether.yaml only", "devtether up"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("fallback footnote missing %q:\n%s", want, out)
+		}
+	}
+	// The daemon-mode footnote presents proxied traffic and --check as
+	// currently-available sources; the fallback footnote must instead make
+	// their daemon dependency explicit.
+	if !strings.Contains(out, "With the daemon running") {
+		t.Fatalf("fallback footnote must scope observation sources to a running daemon:\n%s", out)
+	}
+	// Daemon mode must not carry the config-file disclaimer.
+	buf.Reset()
+	printRoutes(&buf, []daemon.RouteResponse{
+		{Domain: "app.localhost", ServiceName: "live", Port: 3000, Type: "live"},
+	}, true)
+	if strings.Contains(buf.String(), "devtether.yaml only") {
+		t.Fatalf("daemon-mode footnote leaked fallback wording:\n%s", buf.String())
 	}
 }
 
@@ -290,21 +326,24 @@ func TestRoutesAddInvalidPortArg(t *testing.T) {
 func TestRoutesAddCreatesLiveRoute(t *testing.T) {
 	e := router.NewEngine()
 	startTestDaemon(t, e)
+
+	// Reachable backend: the add-time probe reports ONLINE immediately.
+	live := listenEphemeral(t)
+	defer func() { _ = live.Close() }()
+	livePort := strconv.Itoa(live.Addr().(*net.TCPAddr).Port)
+
 	var buf bytes.Buffer
-	if err := runRoutesAdd(testCmd(context.Background(), &buf), []string{"app.localhost", "3000"}); err != nil {
+	if err := runRoutesAdd(testCmd(context.Background(), &buf), []string{"app.localhost", livePort}); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	got, ok := e.Resolve("app.localhost")
-	if !ok || got.Type != router.RouteLive || got.Port != 3000 {
+	if !ok || got.Type != router.RouteLive || got.Port != live.Addr().(*net.TCPAddr).Port {
 		t.Fatalf("engine: %+v ok=%v", got, ok)
 	}
 	if !strings.Contains(buf.String(), "ephemeral") {
 		t.Fatalf("missing ephemeral notice:\n%s", buf.String())
 	}
-	// Registration must not imply backend availability: the output has to
-	// state the initial UNKNOWN health, the daemon-only scope, and that only
-	// a conclusive observation (not every proxied request) resolves it.
-	for _, want := range []string{"running daemon", "UNKNOWN", "never written to devtether.yaml", "conclusive observation"} {
+	for _, want := range []string{"running daemon", "never written to devtether.yaml", "Initial health: ONLINE"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Fatalf("add output missing %q:\n%s", want, buf.String())
 		}
@@ -322,6 +361,33 @@ func TestRoutesAddCreatesLiveRoute(t *testing.T) {
 	err := runRoutesAdd(testCmd(context.Background(), &buf), []string{"app.localhost", "4000"})
 	if err == nil || !strings.Contains(err.Error(), "already registered") || !strings.Contains(err.Error(), "app.localhost") {
 		t.Fatalf("duplicate add: %v", err)
+	}
+}
+
+// TestRoutesAddOfflineBackend: an unreachable backend never blocks the
+// addition — the CLI reports OFFLINE while the route stays registered.
+func TestRoutesAddOfflineBackend(t *testing.T) {
+	e := router.NewEngine()
+	startTestDaemon(t, e)
+	deadPort := strconv.Itoa(reservePort(t))
+
+	var buf bytes.Buffer
+	if err := runRoutesAdd(testCmd(context.Background(), &buf), []string{"down.localhost", deadPort}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, ok := e.Resolve("down.localhost"); !ok {
+		t.Fatal("unreachable backend must not prevent registration")
+	}
+	for _, want := range []string{"Initial health: OFFLINE", "stays registered"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("add output missing %q:\n%s", want, buf.String())
+		}
+	}
+	// A listing through the daemon reflects the probe result immediately.
+	client := daemon.NewClient()
+	routes, err := client.ListRoutes(context.Background())
+	if err != nil || len(routes) != 1 || routes[0].Status != "offline" || routes[0].LastChecked == "" {
+		t.Fatalf("listing: %+v %v", routes, err)
 	}
 }
 

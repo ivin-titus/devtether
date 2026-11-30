@@ -82,6 +82,10 @@ type Server struct {
 	cancelFunc context.CancelFunc
 	lockFile   *os.File
 	nonce      string
+	// probe performs the initial health probe for a newly added route.
+	// Nil means health.Probe; tests inject a controlled probe to order
+	// concurrent observations deterministically (mirrors checkAll's seam).
+	probe func(context.Context, string) health.Observation
 }
 
 // NewServer initializes the IPC daemon. configPath is the config file the
@@ -604,15 +608,46 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// Engine → tracker ordering: register only after the engine accepts the
 	// route, keyed by the same normalized domain the engine stores.
-	s.tracker.Register(netutil.NormalizeHost(req.Domain), inc)
+	domain := netutil.NormalizeHost(req.Domain)
+	s.tracker.Register(domain, inc)
 
+	// One bounded initial probe gives the new route a real health status
+	// immediately. The probe never gates registration: the route is already
+	// added, and an inconclusive probe (e.g. client cancellation) leaves the
+	// tracker's unknown state untouched. The generation is allocated when
+	// the probe begins — the same ordering discipline as checkAll — so this
+	// observation cannot overwrite evidence from a later-started operation,
+	// and the incarnation scope rejects it if the route is replaced
+	// mid-probe. No lock is held during the dial.
+	probe := s.probe
+	if probe == nil {
+		probe = health.Probe
+	}
+	gen := s.tracker.Next()
+	obs := probe(r.Context(), net.JoinHostPort("127.0.0.1", strconv.Itoa(req.Port)))
+	if obs.Status != health.StatusUnknown {
+		s.tracker.Observe(domain, inc, gen, obs)
+	}
+
+	// The response reports the tracker's current observation for this
+	// incarnation, not the raw probe outcome: the probe's observation may
+	// have been rejected (route removed or replaced mid-probe), superseded
+	// by a newer observation, or inconclusive (nothing recorded). Reading
+	// back keeps the 201 consistent with a subsequent GET /routes and never
+	// attributes a stale probe result to a replacement route.
 	resp := RouteResponse{
-		Domain:      netutil.NormalizeHost(req.Domain),
+		Domain:      domain,
 		ServiceName: "live",
 		Port:        req.Port,
 		Type:        string(router.RouteLive),
 		Incarnation: inc,
 		Status:      string(health.StatusUnknown),
+	}
+	if o, ok := s.tracker.ObservationFor(domain, inc); ok {
+		resp.Status = string(o.Status)
+		if !o.CheckedAt.IsZero() {
+			resp.LastChecked = o.CheckedAt.Format(time.RFC3339Nano)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

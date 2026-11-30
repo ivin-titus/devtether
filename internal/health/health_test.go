@@ -147,6 +147,53 @@ func TestObserveOrdering(t *testing.T) {
 	}
 }
 
+func TestObservationFor(t *testing.T) {
+	tr := NewTracker()
+	tr.Register("app.localhost", 1)
+	tr.Register("empty.localhost", 1)
+	checked := time.Now()
+	if !tr.Observe("app.localhost", 1, tr.Next(), Observation{Status: StatusOnline, CheckedAt: checked}) {
+		t.Fatal("observation should apply")
+	}
+
+	tests := []struct {
+		name   string
+		domain string
+		inc    uint64
+		wantOK bool
+		want   Status
+	}{
+		{"live incarnation with observation", "app.localhost", 1, true, StatusOnline},
+		{"live incarnation without observation", "empty.localhost", 1, false, ""},
+		{"stale incarnation", "app.localhost", 0, false, ""},
+		{"unknown domain", "missing.localhost", 1, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := tr.ObservationFor(tt.domain, tt.inc)
+			if ok != tt.wantOK {
+				t.Fatalf("ok: got %v, want %v", ok, tt.wantOK)
+			}
+			if ok && got.Status != tt.want {
+				t.Fatalf("status: got %s, want %s", got.Status, tt.want)
+			}
+			if ok && !got.CheckedAt.Equal(checked) {
+				t.Fatalf("checkedAt not preserved: %v", got.CheckedAt)
+			}
+		})
+	}
+
+	// A replaced incarnation must not expose the replacement's health.
+	tr.Register("app.localhost", 2)
+	tr.ObserveNow("app.localhost", 2, Observation{Status: StatusOffline, CheckedAt: time.Now()})
+	if _, ok := tr.ObservationFor("app.localhost", 1); ok {
+		t.Fatal("retired incarnation must report no observation")
+	}
+	if got, ok := tr.ObservationFor("app.localhost", 2); !ok || got.Status != StatusOffline {
+		t.Fatalf("replacement incarnation: got ok=%v status=%s", ok, got.Status)
+	}
+}
+
 func TestSnapshotUnknownAndSorted(t *testing.T) {
 	tr := NewTracker()
 	tr.Register("b.localhost", 1)
