@@ -6,7 +6,7 @@
 
 ## Context
 
-This ADR records defensive rules derived from proxy and daemon audits. It distinguishes protections implemented in beta.7 from controls reserved for future engines.
+This ADR records defensive rules derived from proxy and daemon audits. It describes protections in the current beta line, including beta.8 runtime-route and health surfaces, and controls reserved for future engines.
 
 ## Current beta posture
 
@@ -20,7 +20,8 @@ The current proxy error-log throttle is bounded. It stores cooldown timestamps i
 
 The current proxy:
 
-- validates Host against configured routes;
+- validates Host authority before normalization and resolves the normalized host against active routes;
+- derives managed forwarding headers and removes untrusted client values;
 - only targets loopback backends;
 - centralizes host normalization;
 - uses `httputil.ReverseProxy`;
@@ -37,14 +38,15 @@ The daemon:
 - uses owner-only Unix sockets;
 - validates its runtime directory;
 - holds an instance `flock`;
-- authenticates shutdown requests with a startup nonce;
-- isolates root-owned runtime state from normal-user runtime state.
+- authenticates shutdown and route-mutation requests with a startup nonce;
+- isolates root-owned runtime state from normal-user runtime state;
+- applies fail-closed checks to detached log paths separately from runtime-directory traversal.
 
 The current beta has no network-reachable shell-command endpoint.
 
 ### Terminal output
 
-Current structured logging is used for proxy/daemon diagnostics. Untrusted HTTP metadata is not intentionally emitted as raw terminal control sequences.
+Current structured logging sanitizes untrusted HTTP metadata before terminal output; control-character stripping is not limited to CRLF.
 
 ## Future defenses
 
@@ -67,6 +69,10 @@ Future shared services must enforce scoped access policies and tokens before exp
 ### OS service management
 
 System-level `systemd`/launchd` installation is currently deferred. A future service installer must enforce explicit user/group privilege boundaries, safe binary ownership, working-directory handling, and secure runtime directories.
+
+## Reconciliation note
+
+2026-12-01: synchronized with beta.8 implementation — authority validation precedes normalization, active routes include ephemeral live routes, forwarding-header handling is managed, filesystem protections cover runtime directories and detached logs, and nonce checks protect route mutation as well as shutdown.
 
 ## Decision
 

@@ -2,13 +2,15 @@
 
 > *Version 2.1 — Revised 2026-09-28*
 
+> This document describes the v2.0.0-beta.8 scope, including runtime route mutation and observational health.
+
 ---
 
 ## 1. Overview
 
 DevTether is a self-hosted local development networking toolkit written in Go. Its current beta focuses on one problem: making multiple already-running local HTTP services easier to address without memorizing ports.
 
-The current release provides named `.localhost` routing through embedded DNS and a loopback-only HTTP reverse proxy. The longer-term product direction is a four-engine platform that can add process orchestration, LAN/WAN sharing, and access control without making those concerns mandatory for users who only need local routing.
+v2.0.0-beta.8 provides named `.localhost` routing through embedded DNS and a loopback-only HTTP reverse proxy. The longer-term product direction is a four-engine platform that can add process orchestration, LAN/WAN sharing, and access control without making those concerns mandatory for users who only need local routing.
 
 ---
 
@@ -74,7 +76,7 @@ admin    → admin.localhost
 monitor  → monitor.localhost
 ```
 
-The current beta uses a static `devtether.yaml` route table. Editing it requires a daemon restart, but the running daemon also accepts runtime route changes: `devtether routes add` creates ephemeral live routes and `devtether routes remove` removes static or live routes, in both cases without editing the YAML file or restarting.
+v2.0.0-beta.8 uses a static `devtether.yaml` route table. Editing it requires a daemon restart, but the running daemon also accepts runtime route changes: `devtether routes add` creates ephemeral live routes and `devtether routes remove` removes static or live routes, in both cases without editing the YAML file or restarting.
 
 ---
 
@@ -96,8 +98,8 @@ Routes can also be managed at runtime: `devtether routes add` creates an ephemer
 
 - Default bind: `127.0.0.1:5335`.
 - `dns.bind` is limited to literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1–65535. Bracketed forms are rejected.
-- Route-aware: only configured routes receive an address.
-- A records for configured routes resolve to `127.0.0.1`.
+- Route-aware: only active registered routes receive an address.
+- A records for active registered routes resolve to `127.0.0.1`.
 - Unsupported qtypes for an existing route return NODATA.
 - Unknown routes return NXDOMAIN.
 - No upstream DNS forwarding.
@@ -108,9 +110,9 @@ Routes can also be managed at runtime: `devtether routes add` creates an ephemer
 - On permission/address-in-use failure, the proxy falls back to `127.0.0.1:8080`.
 - There is no OS-assigned `:0` fallback.
 - Backend targets are loopback-only.
-- Static backends are rejected when their port equals the configured `proxy.port`, and startup re-checks them against the actual bound proxy port; live backends are rejected when their port equals the running daemon's actual bound proxy port. Port `8080` remains valid when the proxy is not actually listening there.
+- Static backends must satisfy both the configured `proxy.port` restriction at config load and the actual bound proxy-port restriction at startup; live backends are checked against the running daemon's actual bound proxy port. Port `8080` is not globally reserved; it is valid only when the proxy is not actually listening there.
 - Host validation is strict: the HTTP authority is validated before normalization, malformed authorities receive a branded `400`, routing uses the normalized host key, and the original validated authority is preserved for forwarding metadata.
-- Client-supplied forwarding headers are not trusted; the proxy derives forwarding values and removes `X-Forwarded-Port` rather than inventing one.
+- Client-supplied values for the managed forwarding headers (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-Port`) are not trusted; the proxy derives forwarding values and removes `X-Forwarded-Port` rather than inventing one.
 - Proxy access summaries use `[proxy]`; backend-generated `5xx` responses remain `ERROR`, while proxy-generated upstream failures are throttled `WARN` diagnostics keyed by target URL with per-request summaries/raw details limited to `DEBUG`.
 - WebSocket and streaming-style connections are supported without fixed request read/write deadlines.
 
@@ -148,7 +150,9 @@ Current:
 - static route table;
 - embedded DNS;
 - HTTP reverse proxy;
-- daemon/IPC lifecycle.
+- daemon/IPC lifecycle;
+- runtime route add/remove through daemon IPC (memory-only, never written to `devtether.yaml`);
+- observational route health and `devtether routes --check` diagnostics.
 
 ### Engine 2 — Orchestration
 
@@ -172,7 +176,7 @@ Planned:
 - RBAC;
 - access policy enforcement for shared services.
 
-The current beta does not activate the future engines through configuration; unsupported future sections are rejected.
+v2.0.0-beta.8 does not activate the future engines through configuration; unsupported future sections are rejected.
 
 ---
 
@@ -192,7 +196,8 @@ The longer-term architecture is designed to combine local DNS, HTTP routing, pro
 - `miekg/dns`
 - `spf13/cobra`
 - `gopkg.in/yaml.v3`
-- `golang.org/x/sync/errgroup`
+- `golang.org/x/sync`
+- `golang.org/x/sys`
 - `golang.org/x/term`
 - `github.com/fsnotify/fsnotify`
 
@@ -243,7 +248,7 @@ Orchestration, LAN/WAN sharing, relay transport, RBAC, and a future GUI each rec
 | Engine 3 | 🔲 Planned | LAN/WAN tunneling |
 | Engine 4 | 🔲 Planned | Access control |
 
-Dynamic route reloading, a Web GUI, and traffic inspection remain separate future proposals and are not part of the current beta. On-demand health checks are implemented as of this release: the daemon performs a single bounded startup verification, records health observations from real proxy traffic, and serves `devtether routes --check` diagnostics over IPC.
+YAML configuration hot reload, a Web GUI, and traffic inspection remain separate future proposals and are not part of v2.0.0-beta.8. On-demand health checks are implemented in v2.0.0-beta.8: the daemon performs a single bounded startup verification, records health observations from real proxy traffic, and serves `devtether routes --check` diagnostics over IPC.
 
 ---
 

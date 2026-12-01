@@ -25,7 +25,7 @@ A clear and concise description of any alternative solutions or features you've 
 
 ## 📐 Architecture & Standards Context
 If this affects the core architecture (Proxy, DNS, Router, Daemon), please specify:
-- Does this align with the **Three-Layer Architecture** described in `docs/architecture.md`?
+- Does this align with the four-engine direction and three conceptual layers in `docs/adr/001-modular-engine-architecture.md`?
 - Does this interact with existing ADRs (e.g., `ADR-001`, `ADR-003`)?
 - Are there any backward compatibility concerns?
 

@@ -14,15 +14,19 @@ However, during early beta testing, this proved to be a significant UX friction 
 We introduced an interactive CLI wizard (`devtether init`) that explicitly requests permission to mutate the host OS resolver and apply `setcap` capabilities.
 
 1. **Interactive Explicit Consent:** The wizard uses prompt-based interactions. It explicitly tells the user what command will be run (e.g., `sudo mkdir -p ...`) and requires a `y` confirmation.
-2. **Dynamic Port Injection:** The wizard detects the actual port DevTether intends to bind to (which is safely defaulted to `5335`) and hardcodes this specific port into the OS resolver configuration and `devtether.yaml` `dns.bind`. This completely eliminates any race condition/drift where the OS and daemon expect different ports.
+2. **Resolver Port Injection:** The wizard uses the safe default DNS port (`5335`) for the generated configuration and writes that same port into the supported OS resolver configuration when DNS setup is applied. The generated `devtether.yaml` keeps `dns.bind` commented as an advanced override; if it is changed manually, the host resolver must be updated to match.
 3. **Automated `sudo` Escalation:** Instead of requiring the entire `devtether init` command to be run as root (which would create root-owned config files in `$HOME`), the CLI runs as a standard user and escalates privileges *only* for the specific filesystem mutation commands using `sudo`.
-4. **CI/CD Bypassing:** The wizard is strictly interactive. If the CLI detects a non-TTY environment (e.g., a CI pipeline), the interactive prompts are bypassed entirely unless specific automation flags (e.g., `--daemon`) are provided.
+4. **Non-TTY Behavior:** The wizard is interactive by default. If the CLI detects a non-TTY environment (e.g., a CI pipeline), interactive prompts are skipped and flag/default choices are used; on Linux an explicit `--setcap` flag can still request capability application, while system resolver configuration remains interactive-only.
+
+## Reconciliation note
+
+2026-12-01: removed an unsupported timing guarantee. Actual behavior remains explicit-consent system mutation: the wizard writes the default DNS port (`5335`) into supported resolver configurations while generated `devtether.yaml` keeps `dns.bind` commented; `setcap` escalation is requested only for privileged binds. Non-TTY input skips interactive prompts: explicit flags such as Linux `--setcap` can take effect without prompts, but system resolver configuration remains interactive-only.
 
 ## Consequences
 
 ### Positive
-- **Zero-Friction Onboarding:** Users can start routing `.localhost` domains in under 10 seconds without manually touching OS internals.
-- **Perfect Port Synchronization:** The OS resolver and the daemon are permanently synced to the same port.
+- **Lower-Friction Onboarding:** The wizard keeps `devtether.yaml` user-owned and performs only explicitly consented system changes.
+- **Port Synchronization for Generated Setup:** When DNS setup is applied, the OS resolver and the default daemon configuration use the same port; manual `dns.bind` changes still require matching resolver updates.
 - **Secure File Ownership:** The user's `devtether.yaml` remains owned by their standard user account, not `root`.
 
 ### Negative

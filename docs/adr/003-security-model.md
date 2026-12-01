@@ -16,8 +16,8 @@ Features that expand the attack surface require explicit opt-in.
 
 | Surface | Current posture |
 |---|---|
-| IPC | Per-user runtime directory, owner-only socket, instance `flock`, startup nonce |
-| DNS | `127.0.0.1:5335` by default, route-aware, non-recursive |
+| IPC | Per-user runtime directory, owner-only socket, instance `flock`, startup nonce for privileged mutations |
+| DNS | Literal IPv4 loopback `127.0.0.1:5335` by default, active-route-aware, non-recursive |
 | Reverse proxy | Loopback-only listeners and backend targets; strict Host validation |
 | HTTP timing | Explicit header/idle controls, with the streaming exception defined by ADR-008 |
 | Configuration | Strict YAML field decoding and route validation |
@@ -57,6 +57,10 @@ A future browser management interface must validate Origin/Host and related brow
 ## Non-Negotiable Invariant
 
 > A network-reachable endpoint must never gain arbitrary shell-command execution without explicit user consent.
+
+## Reconciliation note
+
+2026-12-01: runtime-directory resolution is descriptor-relative with per-component ownership/permission checks; trusted-system root aliases are the only followed symlinks. Valid XDG bases must be uid-owned `0700`; invalid bases fall back to a validated temporary parent (`os.TempDir()`/`TMPDIR`, `/tmp`) using sticky-temp or user-owned classes (plus the uid-0 trusted-system exception) and a per-UID leaf, while unsafe/missing leaves are not bypassed. Detached log paths have separate fail-closed final-component checks and are not the same boundary as the runtime directory. Nonce checks protect route mutation and shutdown IPC calls; listeners remain explicitly loopback-bound.
 
 ## Consequences
 

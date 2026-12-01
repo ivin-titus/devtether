@@ -20,7 +20,7 @@ var downCmd = &cobra.Command{
 	Use:     "down",
 	Aliases: []string{"stop"},
 	Short:   "Stop the running DevTether daemon",
-	Long: `Sends a shutdown request to the background daemon via the IPC socket.
+	Long: `Sends a shutdown request to the running DevTether daemon via the IPC socket.
 This triggers a graceful shutdown where all active listeners are closed before exiting.
 The command blocks until the daemon has fully stopped.
 

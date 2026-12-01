@@ -69,6 +69,8 @@ impressed by cleverness, but by clarity, correctness, and restraint.
   | `router` | In-memory routing table, domain → target resolution |
   | `dns` | DNS protocol handling, A record responses |
   | `proxy` | HTTP reverse proxying, Host header routing |
+  | `health` | Incarnation-scoped backend reachability observations |
+  | `netutil` | Host/authority normalization and network error classification |
   | `daemon` | Unix socket IPC, CLI ↔ daemon communication |
   | `cli` | Flag parsing, user-facing output, error formatting |
   | `logger` | Structured logging (slog), log filtering, error tracing |
@@ -146,12 +148,13 @@ impressed by cleverness, but by clarity, correctness, and restraint.
 
 - **Defensive Edge Normalization:** Host/domain normalization MUST live in exactly one function per direction (e.g., `internal/netutil.NormalizeHost`), imported by every producer and every consumer of routing-table keys — not reimplemented per-package. This function must handle, in order:
   1. Strip a `[...]` IPv6 literal only when both the leading `[` and trailing `]` are present (`strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]")`). Never use a blanket character-class `strings.Trim`.
-  2. Strip the port via `net.SplitHostPort`, falling back to the original string only on a confirmed "missing port" `*net.AddrError`.
+  2. Strip the port via `net.SplitHostPort`, falling back to the original string only when it reports a confirmed `*net.AddrError` for a missing port or too many colons (the bare-IPv6 case); other split failures invalidate the host.
   3. Strip a trailing FQDN dot.
   4. Lowercase.
+  - Normalization is not HTTP authority validation. The proxy must call `netutil.ValidateAuthority` before `NormalizeHost`; `NormalizeHost` alone does not make an arbitrary Host header safe to route.
   - **Any PR that adds a second implementation of this logic is a standards violation.**
 - **Robust Streaming & Context Integrity:** DevTether must operate as a resilient reverse proxy, supporting modern continuous-connection protocols (SSE, WebSockets, GraphQL subscriptions).
-  1. Any HTTP middleware that intercepts a `http.ResponseWriter` must track whether headers have been sent (`wroteHeader bool`). If a downstream error is detected *after* headers were sent, the correct action is `panic(http.ErrAbortHandler)` to cleanly abort the connection — never attempt to write a fallback status or body onto an already-started response.
+  1. Any HTTP middleware that intercepts a `http.ResponseWriter` must distinguish informational `1xx` responses (except `101`), a committed final response, and a successful hijack. Informational headers do not commit the final response; before the final response is committed the proxy may still return its branded error response, but once the final status/body has started a downstream error MUST abort with `panic(http.ErrAbortHandler)` rather than writing fallback headers/body. A successful hijack transfers ownership to the protocol handler and is reported as a neutral outcome, not a fabricated final status.
   2. Resolution logic must only occur once per request; inject the resolved target into `context.Context` in `ServeHTTP` and read it everywhere downstream, including inside `Rewrite`.
 - **No Implicit-Timeout Network Primitives:** Any `http.Client`, `http.Transport`, or `net.Dialer` constructed anywhere in this codebase must set explicit non-zero timeouts (dial, response-header-wait, and TLS handshake where applicable). Never rely on Go's zero-value/infinite defaults.
 
@@ -159,11 +162,13 @@ impressed by cleverness, but by clarity, correctness, and restraint.
 
 To maintain strict Separation of Concerns and reduce cognitive overload, all logs must be prefixed with a `[tag]` that maps directly to the isolated engine emitting it:
 
-- `[dns]`: Emitted strictly by `internal/dns` (DNS Server boot and fallback tracing).
+- `[dns]`: Emitted strictly by `internal/dns` (DNS server lifecycle and request diagnostics).
 - `[proxy]`: Emitted strictly by `internal/proxy` (HTTP Reverse Proxy core, including raw `dial tcp` traces).
 - `[access]`: Reserved for the future access-control/traffic layer; it is not a current beta namespace.
 - `[daemon]`: Emitted by `internal/daemon` (IPC Unix socket server).
 - `[route]`: Emitted by `internal/router` and the one-shot route health check in `up.go` (Global routing state changes).
+- `[init]`: Emitted by the `devtether init` wizard for setup diagnostics.
+- `[doctor]`: Emitted by `devtether doctor` diagnostics.
 - `[devtether]`: Top-level CLI orchestration logs.
 
 Never cross these boundaries (e.g., the `router` package should never emit a `[proxy]` log).
@@ -181,15 +186,20 @@ Test coverage is uneven; packages should not be described as untested when tests
 
 ## Dependencies
 
-- **Pure Go only.** No CGo dependencies. This is codified in
-  [ADR-006](adr/006-platform-support-and-cgo-policy.md) and enforced
-  by `CGO_ENABLED=0` in all builds.
+- **Pure Go dependencies only.** DevTether must not add CGo dependencies. This
+  is codified in [ADR-006](adr/006-platform-support-and-cgo-policy.md).
+  Release builds set `CGO_ENABLED=0` (see `.goreleaser.yaml`); local
+  `go build`/`make build` use the Go toolchain default unless `CGO_ENABLED=0`
+  is set explicitly.
 - **Minimal dependency surface.** Every new `require` in `go.mod` must be
   justified. Prefer stdlib over third-party when the stdlib solution is
-  reasonable. The current dependency count is intentionally small:
-  - `miekg/dns` — DNS protocol (stdlib has no DNS server)
-  - `spf13/cobra` — CLI framework (industry standard)
-  - `x/sync` — errgroup (not in stdlib yet)
+  reasonable. The current direct dependency surface is intentionally small:
+  - `github.com/fsnotify/fsnotify` — efficient filesystem-event monitoring for `devtether logs -f`
+  - `github.com/miekg/dns` — DNS protocol (stdlib has no DNS server)
+  - `github.com/spf13/cobra` — CLI framework (industry standard)
+  - `golang.org/x/sync` — errgroup
+  - `golang.org/x/sys` — Unix-specific primitives without CGo
+  - `golang.org/x/term` — TTY detection and terminal handling
   - `gopkg.in/yaml.v3` — YAML parsing
 
 - **Verify before build.** `go mod verify` runs both locally and in CI.
@@ -216,8 +226,9 @@ Test coverage is uneven; packages should not be described as untested when tests
 ## Logging
 
 - **Prefix-based structured logging.** All log lines use `[component]` prefixes:
-  `[dns]`, `[proxy]`, `[daemon]`, `[route]`, `[devtether]`. This is the
-  existing convention — maintain it.
+  `[dns]`, `[proxy]`, `[daemon]`, `[route]`, `[init]`, `[doctor]`, `[devtether]`.
+  `[access]` is reserved for a future traffic layer. This is the existing
+  convention — maintain it.
 - **Log at the right level.** `log.Printf` for informational, `log.Fatalf` only
   in `main()` (never in library code). In library packages, return errors
   instead of logging.
@@ -302,5 +313,5 @@ To preserve project velocity and support necessary features, the following speci
 
 1. **ADR-008 Streaming Timeout Exemption:** `ReadTimeout` and `WriteTimeout` are explicitly omitted from the Proxy Engine's `http.Server` configuration. This is required to support long-lived HTTP streams (like Server-Sent Events or WebSockets) and large file uploads. To prevent resource exhaustion, `ReadHeaderTimeout` and `IdleTimeout` are strictly enforced instead.
 2. **Watchdog Exit Exemption:** The `os.Exit(1)` call in the CLI shutdown watchdog (`cmd/devtether/main.go` and `internal/cli`) is an authorized exception to the "No `os.Exit` outside `main()`" rule. It acts as a fatal fallback if the graceful shutdown hangs indefinitely.
-3. **`fsnotify` Dependency Rationale:** The `fsnotify` library is an authorized 3rd-party dependency for `internal/cli/logs.go`. Standard library polling is too resource-intensive for log tailing, and `fsnotify` provides efficient, pure-Go, cross-platform event-driven reads.
+3. **`fsnotify` Dependency Rationale:** The `fsnotify` library is an accepted third-party dependency for `internal/cli/logs.go`. Standard library polling is too resource-intensive for log tailing, and `fsnotify` provides efficient, pure-Go, cross-platform event-driven reads.
 4. **Windows Platform Boundary:** DevTether is officially supported on Unix-like environments (Linux, macOS) only. Windows native support is deferred per [ADR-006](adr/006-platform-support-and-cgo-policy.md). WSL2 is required for Windows users.

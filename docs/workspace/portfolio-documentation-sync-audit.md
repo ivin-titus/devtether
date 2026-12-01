@@ -10,7 +10,9 @@
 > route mutation / YAML hot reload is absent (§2.5, DOC-18) were true then.
 > Runtime route mutation (`devtether routes add` / `routes remove`,
 > `routes --check`) shipped in beta.8 as memory-only IPC changes that never
-> write `devtether.yaml`; see `v2.0.0-beta.8/` for current records.
+> write `devtether.yaml`; see `v2.0.0-beta.8/` for current records. The
+> final-status section near the end is historical beta.7 audit output, not the
+> current beta.8 documentation baseline.
 
 This audit covers DevTether's own repository documentation only. It is not a portfolio-site audit. It records contradictions, stale status, misleading current-vs-future wording, broken references, and source-of-truth drift across README, docs/, ADRs, CHANGELOG, contributor docs, CI documentation, and workspace records.
 

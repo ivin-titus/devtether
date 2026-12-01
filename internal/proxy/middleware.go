@@ -87,7 +87,8 @@ func (lrw *loggingResponseWriter) markProxyError() {
 }
 
 // sanitize removes terminal control characters from untrusted user input
-// before it is embedded in single-line log messages.
+// before it is embedded in single-line log messages. It is not limited to
+// CRLF: all Unicode control runes are stripped.
 func sanitize(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -98,7 +99,10 @@ func sanitize(s string) string {
 }
 
 // LoggingMiddleware wraps an http.Handler to provide access logging.
-// It sanitizes input to prevent CRLF injection.
+// Informational 1xx responses other than 101 do not commit the final
+// response; an explicit 101 or the first final status does. A successful
+// hijack is tracked separately and reported as a neutral outcome rather than
+// a fabricated final status.
 func LoggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

@@ -54,9 +54,9 @@ Checks performed:
   - Stale IPC sockets from previous crashes
 
 Output Legend:
-  ✓ Passed: System meets all requirements
-  ⚠ Warning: Benign system restrictions or unverifiable diagnostics
-  ✗ Failed: Fatal errors that will prevent DevTether from starting`,
+  ✓ Passed: This check passed
+  ⚠ Warning: Benign system restriction, degraded capability, or unverifiable diagnostic
+  ✗ Failed: This check failed; startup impact depends on the check`,
 	RunE: runDoctor,
 }
 

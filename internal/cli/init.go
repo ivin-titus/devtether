@@ -93,9 +93,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 		switch {
 		case dnsErr != nil:
 			fmt.Fprintf(os.Stderr, "\n⚠ DNS configuration failed: %v\n", dnsErr)
-			fmt.Fprintln(os.Stderr, "  See README: Post-Install Setup to configure it manually.")
+			fmt.Fprintln(os.Stderr, "  See README: Advanced Port Configuration to configure it manually.")
 		case applied:
-			fmt.Fprintln(os.Stderr, "\n✓ System DNS configured — *.localhost will resolve to DevTether.")
+			fmt.Fprintln(os.Stderr, "\n✓ System DNS configuration applied — verify resolution with `devtether doctor`.")
 		}
 	}
 
@@ -135,7 +135,8 @@ func gatherInitAnswers(cmd *cobra.Command, stdin io.Reader, w io.Writer) (initAn
 	}
 
 	// The DNS engine defaults to a safe unprivileged port.
-	// We no longer tie the DNS port to setcap, as setcap is exclusively for Port 80.
+	// setcap is for privileged binds in general (for example proxy port 80),
+	// not specifically for DNS.
 	a.dnsPort = "5335"
 
 	// System DNS configuration (interactive only — it is a system-wide change).
@@ -188,17 +189,17 @@ func buildConfig(a initAnswers) string {
 		b.WriteString("\nsettings:\n")
 		b.WriteString("  daemon: true         # Run in background by default (or use: devtether up -d)\n")
 		b.WriteString("  # verbose: false     # Enable debug-level logging\n")
-		b.WriteString("  # log_path: \"./.logs\"  # Log directory when running detached\n")
+		b.WriteString("  # log_path: \"./.logs\"  # Log dir when detached; relative custom paths are CWD-relative, default is config-dir/.logs\n")
 	} else {
 		b.WriteString("\n# settings:\n")
 		b.WriteString("#   daemon: false        # Run in background by default (or use: devtether up -d)\n")
 		b.WriteString("#   verbose: false       # Enable debug-level logging\n")
-		b.WriteString("#   log_path: \"./.logs\"  # Log directory when running detached\n")
+		b.WriteString("#   log_path: \"./.logs\"  # Log dir when detached; relative custom paths are CWD-relative, default is config-dir/.logs\n")
 	}
 
 	// Reverse proxy.
 	b.WriteString("\n# proxy:\n")
-	b.WriteString("#   port: 80             # Proxy listener port (binding 80 needs root or setcap)\n")
+	b.WriteString("#   port: 80             # Proxy listener port; privileged ports such as 80 need root or setcap\n")
 	b.WriteString("#   timeouts:\n")
 	b.WriteString("#     idle: 120s         # Idle keep-alive timeout\n")
 
@@ -288,7 +289,7 @@ func pathExists(path string) bool {
 func applyDNSConfig(w io.Writer, port string) (bool, error) {
 	provider, ok := detectDNSProvider(runtime.GOOS, pathExists, port)
 	if !ok {
-		_, _ = fmt.Fprintln(w, "\n⚠ No supported DNS resolver detected — configure *.localhost manually (see README: Post-Install Setup).")
+		_, _ = fmt.Fprintln(w, "\n⚠ No supported DNS resolver detected — configure *.localhost manually (see README: Advanced Port Configuration).")
 		return false, nil
 	}
 

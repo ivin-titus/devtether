@@ -7,6 +7,8 @@ DevTether is a self-hosted local development networking toolkit written in Go. I
 > [!WARNING]
 > **Project Status: Beta**  
 > v2.0.0-beta.7 is the latest released beta and ships **Engine 1: Local Static Routing**. v2.0.0-beta.8 is in active development and unreleased; the remaining engines and sharing features are planned and are not part of either beta.
+>
+> The Quick Start below includes v2.0.0-beta.8 candidate commands (`routes add`, `routes --check`). With the published v2.0.0-beta.7 binary, use only the released command surface; build the candidate from source as described below.
 
 ## ⚡ Quick Start
 
@@ -15,7 +17,7 @@ DevTether is a self-hosted local development networking toolkit written in Go. I
 # 2. Create a starter configuration and optionally configure *.localhost
 devtether init
 
-# 3. Add routes to devtether.yaml
+# 3. Add static routes to devtether.yaml
 #    routes:
 #      web.localhost: 3222
 #      api.localhost: 8042
@@ -24,15 +26,21 @@ devtether init
 devtether up
 ```
 
+`devtether up` runs in the foreground; open a second terminal for the route commands below, or start detached with `devtether up -d`.
+
+DevTether routes to services that are already running; it does not start your backends.
+
 Static routes from `devtether.yaml` take effect on the next start, but the
 running daemon also accepts runtime route changes without a restart or any
 YAML edit:
 
 ```bash
-devtether routes add api.localhost 8042
+devtether routes add live.localhost 9999
 devtether routes
-devtether routes remove api.localhost
+devtether routes remove live.localhost
 ```
+
+Start a backend on port `9999` before `routes add`; DevTether routes to it but does not start it.
 
 See [Live routes](#live-routes) for the lifecycle details.
 
@@ -44,7 +52,7 @@ See [Live routes](#live-routes) for the lifecycle details.
 curl -sSfL https://raw.githubusercontent.com/ivin-titus/devtether/main/scripts/install.sh | sh
 ```
 
-The script detects your OS and architecture, downloads the latest release, and verifies its checksum.
+The script detects your OS and architecture, downloads the latest release, and verifies its checksum when `sha256sum` or `shasum` is installed.
 
 ### Option 2: Download Binary
 
@@ -59,6 +67,8 @@ git clone https://github.com/ivin-titus/devtether.git
 cd devtether
 make build && make install
 ```
+
+To build the unreleased v2.0.0-beta.8 candidate, check out the beta.8 development branch before `make build`; release binaries are not published yet.
 
 ## 🪄 Setup: `devtether init`
 
@@ -75,7 +85,7 @@ The interactive wizard can:
 3. on Linux, optionally apply `setcap` for privileged proxy-port binding;
 4. on supported Linux/macOS resolver setups, optionally configure the host resolver so `*.localhost` can resolve through DevTether.
 
-System-level changes are explicit and require user consent. On non-TTY input, the wizard skips interactive system changes and uses safe defaults.
+System-level changes are explicit and require user consent. In non-interactive environments, prompts are skipped and safe defaults are used unless overridden by flags; on Linux, an explicit `--setcap` flag can still request capability application, while system resolver configuration remains interactive-only.
 
 For manual resolver and port changes, see [Advanced Port Configuration](docs/advanced-port-configuration.md).
 
@@ -110,7 +120,7 @@ The current configuration supports:
 - `proxy.port` and `proxy.timeouts.idle`;
 - `dns.bind`, defaulting to `127.0.0.1:5335`; it must be a literal IPv4 loopback `127.0.0.1:<port>` with a numeric port from 1 to 65535; bracketed forms are rejected.
 
-The configuration loader rejects unsupported future sections such as `orchestrate:`, `tunnel:`, and `access:`.
+The configuration loader rejects configured unsupported future sections (`orchestrate`, `tunnel`, and `access`).
 
 ### Core Commands
 
@@ -144,14 +154,17 @@ running daemon only, after a confirmation prompt (`-y`/`--yes` skips it).
 `devtether.yaml` is never modified: a removed static route returns on the
 next daemon start, while a removed live route stays gone until re-added.
 
+For an ordinary listing, `devtether routes --config <path>` reads that YAML file and skips the daemon; `routes --check` always queries the running daemon and exits `0` when all backends are online, `2` when any are offline/unchecked, and `1` on execution/IPC failure.
+
 `devtether routes --check` asks the daemon to probe every active route's
 backend once and prints TCP connection latency per route.
 
 Route health shown by `devtether routes` is observational: static routes
-are probed once at daemon startup and live routes once when added; beyond
-that, proxied traffic or an explicit check produces observations. A route
-with no conclusive observation reports `UNKNOWN`, which means "not yet
-checked" — it is not the same as `OFFLINE`.
+receive one bounded startup check that may not reach every route, and live
+routes receive one add-time probe; beyond that, proxied traffic or an
+explicit check can produce observations, but not every proxied request is
+conclusive. A route with no conclusive observation reports `UNKNOWN`, which
+means "not yet checked" — it is not the same as `OFFLINE`.
 
 ### Runtime visibility
 
@@ -171,11 +184,11 @@ cannot be verified without a running daemon.
 
 ### Proxy port behavior
 
-The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only. A route backend cannot target the proxy listener port: static routes are checked against `proxy.port` at config load and against the actual bound port at startup, and live routes are checked against the running daemon's actual proxy port.
+The proxy tries the configured port first. If that bind fails because of permission or address-in-use conditions, it falls back to `127.0.0.1:8080`. There is no OS-assigned `:0` fallback. Both configured and fallback listeners remain loopback-only. Route backends cannot target the proxy listener port: static backends must satisfy both the configured `proxy.port` check at config load and the actual bound-port check at startup, while live backends are checked against the running daemon's actual proxy port. Port `8080` is not globally reserved; it is valid for a backend only when the proxy is not actually listening there.
 
 ### Proxy request handling
 
-The proxy validates the HTTP `Host` authority before routing and returns a branded `400` for malformed values. Routing uses the normalized host key, while the backend receives the original validated authority through `X-Forwarded-Host`; client-supplied `Forwarded`/`X-Forwarded-*` values are not trusted, and `X-Forwarded-Port` is removed. Proxy traffic logs use `[proxy]`: backend-generated `5xx` responses remain `ERROR`; proxy-generated failures emit at most one throttled `WARN` diagnostic per target per cooldown, while their per-request access summaries and raw error details are `DEBUG`/verbose-only.
+The proxy validates the HTTP `Host` authority before routing and returns a branded `400` for malformed values. Routing uses the normalized host key, while the backend receives the original validated authority through `X-Forwarded-Host`; client-supplied values for the managed `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` headers are not trusted, and `X-Forwarded-Port` is removed. Proxy traffic logs use `[proxy]`: backend-generated `5xx` responses remain `ERROR`; proxy-generated failures emit best-effort throttled `WARN` diagnostics per target per cooldown, while their per-request access summaries and raw error details are `DEBUG`/verbose-only.
 
 ### DNS behavior
 
@@ -187,7 +200,7 @@ DevTether is built around four modular engines:
 
 | Engine | Purpose | Status |
 |---|---|---|
-| **Engine 1 — Local Static Routing** | Embedded DNS, static route table, HTTP reverse proxy | ✅ Current beta |
+| **Engine 1 — Local Static Routing** | Embedded DNS, static/live route table, HTTP reverse proxy, observational health | ✅ Current beta |
 | **Engine 2 — Orchestration** | Process groups, lifecycle management, dynamic `$PORT` allocation | 🔲 Planned |
 | **Engine 3 — Tunneling** | LAN sharing and self-hosted WAN relay | 🔲 Planned |
 | **Engine 4 — Access Control** | Scoped tokens, RBAC and service access policy | 🔲 Planned |

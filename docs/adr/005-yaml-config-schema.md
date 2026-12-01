@@ -36,11 +36,12 @@ The YAML decoder uses strict field checking, so unknown keys are rejected rather
 ### Current constraints
 
 - Route names must be valid `.localhost` names.
-- `dns.bind` is the exact DNS listener address.
+- `dns.bind` is the exact DNS listener address, restricted to literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1-65535; bracketed/hostname/IPv6/wildcard forms are rejected.
+- Static route backends must satisfy both the configured `proxy.port` restriction at load time and the actual bound proxy-port restriction at startup after fallback; live route backends are checked against the running daemon's actual bound proxy port. Port `8080` is not globally reserved; it is valid only when the proxy is not actually listening there.
 - `proxy.timeouts.read` and `proxy.timeouts.write` are not supported.
 - There is no `dns.tld` configuration.
 - `.internal` is not a current namespace.
-- `orchestrate:`, `tunnel:`, and `access:` are future-engine sections and are currently rejected by validation.
+- `orchestrate:`, `tunnel:`, and `access:` are future-engine fields; current validation rejects configured future-engine settings while omitted fields stay absent.
 
 ## Future schema
 

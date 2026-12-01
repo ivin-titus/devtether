@@ -1430,7 +1430,7 @@ pre-existing behavior, noted here for owner awareness only).
 Implemented, pre-push-reviewed (one confirmed-defect correction applied,
 see above), and locally verified; committed to `feature/devin` under
 owner authorization (2026-11-28) and pushed to `origin/feature/devin`
-(`3545393` + `58cadbb`). **Owner local-run verification PASSED
+(the `docs(workspace): reconcile beta.8 development baseline` and `fix(routes): initialize live route health on creation` commits). **Owner local-run verification PASSED
 2026-11-29:** live-route health initialization, duplicate rejection,
 removal and re-addition, health transitions, configuration-fallback
 guidance, and ephemeral route behavior all work as expected; local
@@ -1687,9 +1687,9 @@ behavior changed. Owner authorized one follow-up commit and normal push to
 
 ## §1x Final owner verification — Runtime Listener Visibility and Daemon-Aware Diagnostics (2026-11-30, Devin)
 
-Owner-side verification of `b5c6e364d50fe7529cd15f9cd02824a97f7ecb2f`
-(`fix(cli): clarify doctor diagnostics output`) passed. At verification time,
-`feature/devin` and `origin/feature/devin` were both at `b5c6e36`.
+Owner-side verification of the `fix(cli): clarify doctor diagnostics output`
+commit passed. At verification time, `feature/devin` and
+`origin/feature/devin` were both at that commit.
 
 The owner confirmed all running/stopped diagnostics, privileged and
 unprivileged configurations, representative DNS route messaging, configuration
@@ -2202,3 +2202,41 @@ non-blocking nits (Warning pre-confirmation explicitness; two wording nits).
 Owner QA harness `/tmp/qa/owner_qa.sh` executed against the candidate binary:
 8 PASS / 0 FAIL / 0 SKIP (footnote wraps, add-health wrap, static-remove
 dedupe, `--check` exit 2/1, 404 static-vs-live hint, doctor wrap).
+
+Post-implementation correction (2026-12-01): the integrated UX change touched
+seven files, including `internal/cli/tty.go`, and also corrected redirected
+confirmation-output formatting; integration commit `7274f70` builds on original
+implementation `f60dad1`. The earlier six-file count above is historical and
+superseded by this note.
+
+## Repository-wide documentation reconciliation audit (supporting task, via Devin)
+
+Scope covered all tracked Markdown, Go comments/help, GitHub templates, script/config documentation, ADRs, architecture/engineering docs, and beta.8 workspace records. Corrections were limited to documentation, comments, CLI help/error text, and one behavior-oriented test-file rename (`objective7_test.go` → `proxy_edge_behavior_test.go`).
+
+Confirmed corrections include README Quick Start/live-route/checksum/forwarded-header wording; SECURITY latest-release support alignment and single-contact disclosure wording; issue-template architecture pointer; PRD explicit `v2.0.0-beta.8` scope, dependency list, forwarding headers, and YAML-hot-reload clarification; engineering package/dependency/logging inventories and CGo release-vs-local wording; architecture startup order/health/throttle/future-section wording; ADR-005/006/007/009/011 objective reconciliations; config/daemon/DNS/logger comments; init DNS pointer/success wording; routes `--config`, down/logs/root help accuracy.
+
+Deferred findings remain recorded for owner prioritization: missing CLI stderr table coverage and other functional coverage gaps, installer fail-closed checksum behavior, ADR index-date ambiguities, and full beta.8 release-workspace/tracker/CHANGELOG reconciliation. No functional logic, CLI flags/exit codes, IPC schema, routing/DNS/proxy/health/daemon behavior, dependencies, CI, or release metadata changed. Verification: `gofmt`, `git diff --check`, `PATH=$HOME/go/bin:$PATH make test` 6 passed / 2 skipped locally (golangci-lint/govulncheck unavailable), including `go mod verify`, `go mod tidy` drift check, `go vet`, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, and linux build. Linux runtime only.
+
+## Final documentation correction verification record
+
+Owner-directed final narrow pass on the amended documentation commit: corrected add-time inconclusive-probe wording (no observation recorded, no evidence erased; the 201 reports the current incarnation observation, which may already be conclusive), middleware 1xx/101/final/hijack comment precision, the uid-0 trusted-system runtime-directory exception in ADR-003/daemon comments/`secureTempBase`, ADR-011/README non-TTY `--setcap` versus interactive-only resolver guidance, ADR-006 Linux-only capability wording, unambiguous port-8080 static-versus-live restrictions across README/PRD/architecture/ADR-005/advanced port guide, Quick Start foreground-terminal guidance, and OS-specific privileged-port guidance.
+
+Verification for this amended tree: `gofmt`; `git diff --check`; `PATH=$HOME/.local/bin:$HOME/go/bin:$PATH make test` = 8 passed / 0 skipped, including `go mod verify`, `go mod tidy` drift check, `golangci-lint` v2.15.0 (0 issues), `govulncheck` v1.7.0 (no affecting vulnerabilities), `go vet`, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, and linux build. Documentation-specific QA: inventory remained 119 tracked files / 51 Markdown / 44 Go; changed help/config-comment surfaces were checked against source; beta.8 wording remained candidate/unreleased-only; `go.mod`/`go.sum` and `CHANGELOG.md` were unchanged; the proxy test rename remained byte-identical (`R100`). Focused independent post-edit review of the 210-line correction diff returned APPROVE with no blocking findings; this record was appended after that verdict. Limitations: Linux runtime only; darwin runtime not exercised locally; owner acceptance/signed integration and owner-synchronized release-version wording remain pending.
+
+## Governance and release-compliance audit record
+
+Scope: `AGENTS.md`, `CONTRIBUTING.md`, accepted ADRs (especially ADR-010), `docs/engineering-standards.md`, workspace README/agent-skills, GitHub templates, CI/release workflows, `.goreleaser.yaml`, and `scripts/install.sh`/`scripts/test.sh`.
+
+Corrections applied in this amendment: CONTRIBUTING now says CI enforces the automated checks while the full standards still require human review and architectural judgment; the PR template makes `make test` mandatory for all PRs and leaves lint/security authority with CI; the bug-report template Go example was updated to 1.27.4.
+
+Compliance findings for owner disposition (not fixed in this documentation amendment): `docs/engineering-standards.md` requires a table-driven CLI stderr regression test for known-failing commands; no such test was found under `internal/cli` (only help/version `Execute` uses), so this is a confirmed mandatory-standard deviation requiring test implementation. Current `engineering-standards.md` contains no `internal/daemon` test exemption; the beta.7 deferred daemon-test-exemption item appears obsolete, but beta.7 tracker reconciliation remains reserved. No CLI stderr exemption exists.
+
+Attribution/accountability: this session `devin-9c6e7e6ee45d4eb99e239bf49d111288` metadata reports selected Devin mode `swe-2-flash-max` (picker selection; runtime model not independently confirmed). Previous UX session `5cb29510a4df4d8db7964056e9fff13c` and its independent review child `133e557bc12e4dd9b8d00739b9861481` report the same selected mode. Recent commits carry `Co-Authored-By: Devin AI`; no `Signed-off-by` trailer was observed in the checked log. The owner remains the responsible human contributor; agent verification is not owner verification, and owner signed integration/DCO acceptance remains pending.
+
+Licensing/provenance: this amendment changed no dependencies (`go.mod`/`go.sum` unchanged), added no vendored third-party code/assets, and added no license/attribution files. `go list -m all` shows the existing Go module set; beta.8 dependency maintenance `c5f8a24` updated `golang.org/x/sync` v0.25.0, `golang.org/x/term` v0.48.0, and `golang.org/x/sys` v0.50.0. License texts are not vendored; no new attribution obligation was introduced by this documentation amendment, but a full license audit remains a release-gate uncertainty if the owner requires one.
+
+Release pipeline: CI (`ci.yml`) runs lint/security/test on Ubuntu and macOS; release (`release.yml`) requires CI and then runs GoReleaser with Syft SPDX SBOM generation and Cosign checksum signing; `.goreleaser.yaml` builds linux/darwin amd64/arm64 with `CGO_ENABLED=0`, tar.gz archives, `checksums.txt`, and signs the checksum artifact. `scripts/install.sh` verifies SHA-256 only when `sha256sum`/`shasum` exists and otherwise warns/skips, matching README's documented limitation.
+
+Verification for this amendment: `git diff --check` clean; `PATH=$HOME/.local/bin:$HOME/go/bin:$PATH make test` = 8 passed / 0 skipped (golangci-lint v2.15.0 0 issues, govulncheck v1.7.0 no affecting vulnerabilities, `go vet`, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, linux build). Changes are documentation/templates/workspace records only; no functional logic, dependencies, CI, CHANGELOG, or release metadata changed. Focused independent post-edit review of the 97-line governance delta returned APPROVE with no blocking findings.
+
+Remaining release gates for the next session: owner verification and signed integration; CHANGELOG beta.8 entry; owner-synchronized release-version wording; final pre-release abnormal-case QA; disposition/implementation of the mandated CLI stderr regression test; artifact verification (download/checksum/SBOM/signature) and installation discovery; full tracker reconciliation remains reserved for release closeout.

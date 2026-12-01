@@ -52,7 +52,7 @@ dns:
 
 Unknown YAML fields are rejected by strict decoding.
 
-The config types contain future `orchestrate:`, `tunnel:`, and `access:` structures for long-term schema design, but current validation rejects those sections because the corresponding engines are not implemented.
+The config types contain future `orchestrate:`, `tunnel:`, and `access:` structures for long-term schema design, but current validation rejects configured `orchestrate` entries and `tunnel`/`access` settings because the corresponding engines are not implemented.
 
 ## 3. Current DNS Engine
 
@@ -95,7 +95,7 @@ The current data plane is an HTTP reverse proxy.
 
 Both configured and fallback listeners remain loopback-only.
 
-Route backends cannot target the proxy listener: config validation rejects a static backend port equal to `proxy.port`; startup re-checks static routes against the actual bound port after any fallback; and live route creation rejects the daemon's actual bound proxy port before router/tracker mutation or health probing. Port `8080` remains a valid backend whenever the proxy is not actually listening there.
+Route backends cannot target the proxy listener: static backends must satisfy both the configured `proxy.port` restriction at config load and the actual bound-port restriction at startup after any fallback; live route creation is checked against the daemon's actual bound proxy port before router/tracker mutation or health probing. Port `8080` is not globally reserved; it is valid for a backend only when the proxy is not actually listening there.
 
 ### Request behavior
 
@@ -114,7 +114,7 @@ The proxy supports WebSocket upgrades and streaming workloads. Fixed `ReadTimeou
 
 The routing key is normalized, but forwarding metadata preserves the validated original authority: `X-Forwarded-Host` carries the original `Host` value (including any explicit port), while `X-Forwarded-Port` is removed because DevTether does not assign one. Client-supplied `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, and `X-Forwarded-Port` values are not trusted; `SetURL` still controls the backend `Host` header policy.
 
-The proxy keeps a bounded error-log throttle cache keyed by target URL. It stores cooldown timestamps and uses random map eviction when its capacity limit is reached; it is not an LRU/TTL cache. Proxy traffic logs use `[proxy]`; proxy-generated upstream failures emit at most one throttled `WARN` diagnostic per target per cooldown, their per-request access summaries are `DEBUG`, backend-generated `5xx` responses remain `ERROR`, and hijacked upgrades emit a neutral `DEBUG` outcome rather than a fabricated final status.
+The proxy keeps a bounded error-log throttle cache keyed by target URL. It stores cooldown timestamps and uses random map eviction when its capacity limit is reached; it is not an LRU/TTL cache. Proxy traffic logs use `[proxy]`; proxy-generated upstream failures emit best-effort throttled `WARN` diagnostics per target per cooldown (at most one while its cache entry is retained), their per-request access summaries are `DEBUG`, backend-generated `5xx` responses remain `ERROR`, and hijacked upgrades emit a neutral `DEBUG` outcome rather than a fabricated final status.
 
 ## 5. Current Router
 
@@ -177,7 +177,7 @@ The current API does not support configuration-file writes or YAML hot reload; r
 | `doctor` | Diagnose environment/configuration issues; use daemon runtime metadata when IPC is reachable; DNS proof uses one `.localhost` route as a representative test route |
 | `version` | Show build information |
 
-Detached logs use the configured log directory. When `settings.log_path` is omitted, the default is `.logs/devtether.log` relative to the config file. Log opening is fail-closed: symlinked log directories/files, non-regular files, hard-linked files, and group/world-writable or foreign-owned paths are rejected before the daemon starts (only the final directory and `devtether.log` are protected; intermediate ancestors may be symlinks). Ownership is checked against the invoking user's real UID, matching the ADR-003 runtime-directory rule. The default log directory is shared across execution modes, so a different UID cannot reuse it: run with the same mode that created it, or set `settings.log_path` to a separate directory. Filesystems that do not honor Unix ownership (for example NTFS/exFAT/FUSE mounts) cannot satisfy a different-UID ownership check.
+Detached logs use the configured log directory. When `settings.log_path` is omitted, the default is `.logs/devtether.log` relative to the config file. A custom relative `settings.log_path` is resolved from the process working directory; only the omitted default is config-file-relative. Log opening is fail-closed: symlinked log directories/files, non-regular files, hard-linked files, and group/world-writable or foreign-owned paths are rejected before the daemon starts (only the final directory and `devtether.log` are protected; intermediate ancestors may be symlinks). Ownership is checked against the invoking user's real UID, matching the ADR-003 runtime-directory rule. The default log directory is shared across execution modes, so a different UID cannot reuse it: run with the same mode that created it, or set `settings.log_path` to a separate directory. Filesystems that do not honor Unix ownership (for example NTFS/exFAT/FUSE mounts) cannot satisfy a different-UID ownership check.
 
 ## 8. Current Initialization Flow
 
@@ -201,10 +201,10 @@ Observations are incarnation-scoped: every route insert receives a monotonically
 
 Four sources feed the tracker:
 
-- **Startup verification:** `devtether up` runs a one-shot bounded check over the routes present at startup (the static YAML routes) after bind, concurrently with a bounded worker count and an overall budget of ~5 seconds. It never blocks daemon readiness; routes the check does not reach are reported `unknown`. Live routes added after startup do not receive this check; they are probed at addition instead.
-- **Add-time probe:** a successful live-route addition (`POST /routes`) performs one bounded synchronous probe of the new route's backend and records the result under the route's incarnation, so the initial health status is real immediately. The probe never gates registration, and an inconclusive probe (e.g. client cancellation) leaves the route `unknown`. The 201 response reports the tracker's current observation for the new incarnation (read back after the probe), never the raw probe outcome — so a probe result rejected by incarnation or generation ordering, or superseded by a newer observation, is never misreported, and an inconclusive probe yields `unknown` with no `lastChecked`.
+- **Startup verification:** `devtether up` runs a one-shot bounded check over a route snapshot captured when the check begins (normally the static YAML routes; a live route registered before the snapshot can be included) after bind, with bounded concurrency and a shared ~5-second budget. It never blocks daemon readiness. Conclusive results update the retained tracker observations; routes the check does not reach are `unknown` for that check and keep any earlier evidence.
+- **Add-time probe:** a successful live-route addition (`POST /routes`) performs one bounded synchronous probe of the new route's backend. The probe never gates registration. A conclusive result is recorded under the route's incarnation; an inconclusive probe records no observation and never erases existing evidence. The 201 response reports the tracker's current observation for the new incarnation (read back after the probe), which may already be conclusive from a racing proxy or on-demand observation — never the raw probe outcome — so rejected, superseded, or inconclusive probe results are not misreported.
 - **Proxy observations:** when proxied traffic reaches a backend (any HTTP response, including 4xx/5xx), the route is observed `online`. A confirmed dial-stage connection failure is observed `offline`. Client cancellations, post-connect failures, response-header timeouts, and streaming aborts (ADR-008) are inconclusive and never change the recorded status — so not every proxied request produces a conclusive observation.
-- **On-demand diagnostics:** `devtether routes --check` asks the daemon over IPC (`POST /routes/check`) to run the same bounded check on demand, records the results in the tracker, and prints structured results.
+- **On-demand diagnostics:** `devtether routes --check` asks the daemon over IPC (`POST /routes/check`) to run the same bounded check on demand. Conclusive results update the retained tracker observations; the printed results are point-in-time, and routes not reached within the shared budget are `unknown` for that check without erasing earlier evidence.
 
 All probes measure TCP reachability, not application-level health; reported latency is connection latency, not HTTP response time. Observations are ordered by a generation allocated when an observation begins, so an older, slower probe cannot overwrite a newer observation.
 
@@ -217,8 +217,9 @@ The target architecture contains four independent engines:
 Current foundation:
 - DNS;
 - HTTP proxy;
-- static router;
-- daemon/IPC lifecycle.
+- static router with runtime route mutation;
+- daemon/IPC lifecycle;
+- observational route health.
 
 ### Engine 2 — Orchestration
 
@@ -295,13 +296,14 @@ Future packages such as `internal/orchestrator`, `internal/tunnel`, `internal/ac
 2. Apply explicit foreground/detached mode rules
 3. Check for an existing daemon before binding listeners
 4. Load static routes
-5. Create DNS, proxy and IPC server objects
+5. Create DNS and proxy server objects
 6. Bind DNS
-7. Bind proxy
-8. Bind IPC
+7. Bind proxy, revalidate static targets against the actual bound port, and register static route incarnations with the health tracker
+8. Create and bind the IPC server
 9. Start serving goroutines
-10. In detached mode, send readiness through the anonymous pipe
-11. Render startup state and run the one-shot bounded startup health check
+10. Render startup state and schedule the one-shot bounded startup health check
+11. In detached mode, send readiness through the anonymous pipe
+12. Block until shutdown
 ```
 
 ### Shutdown

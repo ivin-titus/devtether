@@ -36,9 +36,9 @@ Follow mode prints "DevTether daemon shut down." only when a running daemon
 exits while you are watching. If no daemon is running, it reports that the log
 shown belongs to the last run and exits 0.
 
-Note: Logs are only written when the daemon is started in the background
-via 'devtether up -d'. If started in the foreground, logs are written
-directly to stdout/stderr.
+Note: Log files are written in detached mode ('devtether up -d' or
+settings.daemon: true). In foreground mode, logs are written directly to
+stdout/stderr.
 
 Log file location: settings.log_path in devtether.yaml, or .logs/devtether.log
 relative to the config file.`,
@@ -72,7 +72,7 @@ func runLogs(cmd *cobra.Command, args []string) error {
 	f, err := openLogFileForRead(logDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("no log file found — logs are only created when running in daemon mode (devtether up -d)")
+			return fmt.Errorf("no log file found — logs are only created in detached mode (devtether up -d or settings.daemon: true)")
 		}
 		return fmt.Errorf("failed to open log file %s: %w", logFile, err)
 	}

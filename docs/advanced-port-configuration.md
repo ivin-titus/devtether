@@ -24,7 +24,7 @@ The configured port is always tried first and the listener remains loopback-only
 
 ### Privileged ports
 
-For values below `1024`, binding the requested port requires the relevant OS privileges.
+For values below `1024`, binding the requested port requires OS-specific privileges; the exact policy depends on the platform.
 
 On Linux you can grant the binary:
 
@@ -32,7 +32,7 @@ On Linux you can grant the binary:
 sudo setcap cap_net_bind_service=+ep $(which devtether)
 ```
 
-On macOS, use the required administrative privileges when binding a privileged port.
+Linux capabilities such as `setcap` do not apply on macOS; use the administrative privileges required by macOS for a privileged bind.
 
 ### Configured port vs fallback port
 
@@ -52,7 +52,7 @@ failure → startup fails
 
 There is no random or OS-assigned `:0` fallback.
 
-A route backend cannot use the proxy listener port. Static routes are rejected at config load when their backend port equals `proxy.port`; startup re-checks them against the actual bound port, which matters when fallback moves the listener to `127.0.0.1:8080`. Live routes added to a running daemon are rejected when their backend port equals the daemon's actual bound proxy port. Port `8080` is not globally reserved: a backend may use it whenever the proxy listener is elsewhere.
+A route backend cannot use the proxy listener port. Static backends must satisfy both the configured `proxy.port` restriction at config load and the actual bound-port restriction at startup after fallback; live backends added to a running daemon are checked against the daemon's actual bound proxy port. Port `8080` is not globally reserved: it is valid for a backend only when the proxy listener is not actually bound there.
 
 Therefore, privileges are required to keep a privileged configured port; they are not necessarily required for DevTether to start if the 8080 fallback is available.
 

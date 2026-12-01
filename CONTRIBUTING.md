@@ -13,8 +13,9 @@ By participating in this project, you are expected to uphold our
 **Read before writing code:** [docs/engineering-standards.md](docs/engineering-standards.md)
 
 This document defines the quality bar for all contributions — DRY, SoC, error
-handling, testing, security, naming, and more. CI enforces these rules
-automatically, so save yourself a round-trip and read them first.
+handling, testing, security, naming, and more. CI enforces the automated
+checks, but the full standards still require human review and architectural
+judgment, so read them first.
 
 ### 📦 Third-Party Dependencies (Zero Bloat)
 DevTether follows a strict "Standard Library First" philosophy to keep the binary small and secure. Every new third-party dependency significantly increases the audit surface area. 

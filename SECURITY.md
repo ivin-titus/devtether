@@ -8,8 +8,8 @@ Currently, DevTether is in Beta. Only the latest release on the `main` branch is
 
 | Version | Supported          | Details |
 | ------- | ------------------ | ------- |
-| v2.x.x  | :white_check_mark: | Currently supported and receiving active security patches. |
-| v1.x.x  | :x:                | Legacy prototype. Deprecated and no longer supported. |
+| Latest v2.x | :white_check_mark: | Currently supported and receiving active security patches. |
+| Older v2.x / v1.x | :x: | Not the latest published release; upgrade to the latest release. |
 
 If you are using an unsupported version, we strongly recommend upgrading to the latest release immediately.
 
@@ -20,7 +20,7 @@ If you are using an unsupported version, we strongly recommend upgrading to the 
 If you believe you have found a security vulnerability in DevTether, please report it privately via email to:
 * **ivintitus@hotmail.com**
 
-Please include both email addresses in your disclosure to ensure a prompt response. 
+Please include your contact details in your disclosure to ensure a prompt response.
 
 *(Optional: If you have a PGP key, we strongly encourage encrypting your report to ensure confidentiality. Let us know in your initial contact if you wish to establish a secure channel.)*
 

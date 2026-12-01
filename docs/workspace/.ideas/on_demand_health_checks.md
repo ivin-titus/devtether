@@ -18,3 +18,5 @@ The `devtether up -d` daemon currently spawns a background goroutine that polls 
 Refactoring the CLI client's output table and ensuring concurrent dial timeouts within the `devtether routes` command execution was deemed too much risk/stress for the stabilization phase of `beta.7`. To mitigate the CPU tax in the interim, the polling delay was increased from `1.5s` to `3.0s`.
 
 This proposal should be prioritized in `beta.8`.
+
+Implemented-as note (2026-12-01): beta.8 implements the on-demand direction without daemon polling — a bounded startup verification, live-route add-time probes, passive proxy observations, and `devtether routes --check` over IPC. Health remains observational and does not affect routing.

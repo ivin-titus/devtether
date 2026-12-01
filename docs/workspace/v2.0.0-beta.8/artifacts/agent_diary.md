@@ -2,6 +2,31 @@
 
 Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
 
+## 2026-12-01 — Commit-reference normalization (Devin: selected mode SWE-2 Flash Max; runtime model not independently confirmed)
+
+- Replaced verified unsigned commit-hash citations with commit messages and kept signed commit hashes after a repo-wide Markdown hash scan. Non-Markdown hits were binary/test fixtures, not commit references.
+- Verification: `git diff --check`; commit-message references checked against `git log` subjects; signed (`%G?` = E) hashes left unchanged.
+
+## 2026-12-01 — Governance and release-compliance audit (Devin: selected mode SWE-2 Flash Max; runtime model not independently confirmed)
+
+- Audited `AGENTS.md`, `CONTRIBUTING.md`, ADR-010, engineering standards, workspace conventions/agent skills, GitHub templates, and CI/release configuration; corrected CONTRIBUTING CI-enforcement wording, PR-template `make test` mandatory/CI-authority wording, and the bug-report Go version example.
+- Recorded owner-disposition findings: mandated table-driven CLI stderr regression coverage is not present under `internal/cli`; current engineering standards contain no `internal/daemon` test exemption, so the beta.7 deferred exemption appears obsolete while tracker reconciliation remains reserved.
+- Attribution: this session and the previous UX session/review child report selected Devin mode `swe-2-flash-max` (picker selection; runtime model not independently confirmed); recent commits carry the Devin co-author trailer and no `Signed-off-by` was observed; owner accountability and signed integration/DCO acceptance remain pending.
+- Licensing/provenance: no dependency or vendored asset changes; `go.mod`/`go.sum` unchanged; beta.8 dependency maintenance updated `x/sync`, `x/term`, and `x/sys`; license texts are not vendored and this documentation amendment introduces no new attribution obligation.
+- Verification: `git diff --check` clean; `PATH=$HOME/.local/bin:$HOME/go/bin:$PATH make test` = 8 passed / 0 skipped. Focused independent post-edit review `7183b4b7cfbf46edb74706201a80c98c` returned APPROVE on the 97-line governance delta with no blocking findings.
+
+## 2026-12-01 — Final documentation correction pass (Devin: model not recorded)
+
+- Applied the owner-directed final narrow documentation corrections on top of the amended `docs: reconcile documentation and source comments` commit: precise add-time/startup/on-demand health-probe wording, middleware 1xx/101/hijack comment, uid-0 trusted-system runtime-directory exception, ADR-011/README non-TTY `--setcap` versus interactive-only resolver guidance, ADR-006 Linux-only capability wording, unambiguous port-8080 static-versus-live restrictions, OS-specific privileged-port guidance, and Quick Start foreground-terminal guidance.
+- Verification: `gofmt`, `git diff --check`, and `PATH=$HOME/.local/bin:$HOME/go/bin:$PATH make test` — 8 passed / 0 skipped (golangci-lint v2.15.0, govulncheck v1.7.0, vet, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, linux build). Documentation QA: 119 tracked files / 51 Markdown / 44 Go; beta.8 wording stayed candidate/unreleased-only; `go.mod`/`go.sum` and `CHANGELOG.md` unchanged.
+- Focused independent review `7183b4b7cfbf46edb74706201a80c98c` returned APPROVE on the 210-line correction diff with no blocking findings; this verification record was appended after that verdict. Linux runtime only; owner acceptance/signed integration pending.
+
+## 2026-12-01 — Repository-wide documentation reconciliation (Devin: model not recorded)
+
+- Executed the approved beta.8 documentation audit/correction batch on `feature/devin`: corrected README onboarding/install/proxy wording, SECURITY support-table/contact wording, the issue-template architecture pointer, PRD/engineering/architecture/ADR accuracy, config/daemon/DNS/logger/CLI comments and help, and renamed `internal/proxy/objective7_test.go` to `internal/proxy/proxy_edge_behavior_test.go`.
+- Preserved beta.8 scope wording per owner direction: PRD uses explicit `v2.0.0-beta.8`; no CHANGELOG, release closeout, tracker reconciliation, merge, or release publication.
+- Verification: `gofmt`, `git diff --check`, and `PATH=$HOME/go/bin:$PATH make test` — 6 passed / 2 skipped (golangci-lint and govulncheck unavailable locally); module verify/tidy, vet, `go test -race`, darwin/arm64 cross-compile, and linux build passed. Linux runtime only; final owner review remains pending.
+
 ## 2026-11-30 — Objective 7 focused corrections after owner preliminary review (Devin: model not recorded)
 
 - Applied the owner-requested corrections before amending the objective-7 handover:
@@ -121,7 +146,7 @@ Append-only working record. New entries are prepended newest-first. Earlier entr
   proxy-target prevention, explicitly not a DNS answer/resolution change; fixed
   objective 3's evidence reference away from `implementation_plan.md` §8; marked
   the workspace reconciliation task committed/pushed/owner-accepted with signed
-  integration still pending; clarified `b5c6e36` as the verified
+  integration still pending; clarified the `fix(cli): clarify doctor diagnostics output` commit as the verified
   pre-reconciliation baseline rather than current HEAD.
 - Documentation-only amendment of the reconciliation commit; no code, tests,
   dependencies, config, merge, PR, tag, or beta.8 closeout.
@@ -131,7 +156,7 @@ Append-only working record. New entries are prepended newest-first. Earlier entr
 - Read the mandated references and beta.7 workspace, then reconciled beta.8
   `tracker.md` to the seven approved release objectives plus separate
   documentation/QA/closeout tasks; verified `origin/develop` = `be6d5b6` and
-  `origin/feature/devin` = `b5c6e36`.
+  `origin/feature/devin` = the `fix(cli): clarify doctor diagnostics output` commit.
 - Added release-oriented front matter to `implementation_plan.md`, a
   release-wide index and pending-objective scope note to
   `discussion_space.md`, a current-state summary/navigation index to
@@ -146,7 +171,7 @@ Append-only working record. New entries are prepended newest-first. Earlier entr
 
 ## 2026-11-30 — Final owner verification recorded for doctor diagnostics (Devin)
 
-- Owner verified `b5c6e36` (`fix(cli): clarify doctor diagnostics output`) and
+- Owner verified the `fix(cli): clarify doctor diagnostics output` commit and
   accepted the runtime listener visibility and daemon-aware diagnostics
   improvement, including the UX polish; running/stopped diagnostics,
   privileged/unprivileged configs, representative DNS route messaging, config
@@ -888,7 +913,7 @@ Brief pre-mortem before Slice 1 edits, verified against `develop` baseline:
   8 passed / 0 skipped (golangci-lint v2.15.0 + govulncheck present),
   `git diff --check` clean.
 - Commits (owner-authorized, normal push, no force-push):
-  1. `3545393` `docs(workspace): reconcile beta.8 development baseline` —
+  1. `docs(workspace): reconcile beta.8 development baseline` —
      staged diff verified byte-identical to the owner's reconciliation
      attachment before committing.
   2. `fix(routes): initialize live route health on creation` (this commit)

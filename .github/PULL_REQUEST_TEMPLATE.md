@@ -20,8 +20,7 @@ Please select the relevant options:
 
 ## 🧪 How Has This Been Tested?
 Please describe the tests that you ran to verify your changes. Provide instructions so we can reproduce. 
-- [ ] `go test -race ./...` (Mandatory for all PRs)
-- [ ] `make test` (Highly recommended for Linux/macOS contributors)
+- [ ] `make test` (Mandatory for all PRs; includes `go test -race ./...`)
 - [ ] Manual end-to-end testing (e.g. running `devtether up` locally)
 - [ ] Cross-platform compilation (`GOOS=darwin go build ...`)
 
@@ -35,7 +34,7 @@ Please describe the tests that you ran to verify your changes. Provide instructi
 
 - [ ] I have read and strictly followed the `docs/engineering-standards.md`.
 - [ ] I have read `docs/architecture.md` and the relevant `docs/adr/` records if making structural changes.
-- [ ] I have run `make test` locally and it passes with **0 warnings and 0 errors** (including `golangci-lint` and `govulncheck`).
+- [ ] I have run `make test` locally and it passes with 0 errors; CI remains authoritative for lint/security coverage.
 - [ ] **Mandatory Manual Testing**: I have verified my code manually and confirm there are zero unintended side-effects or out-of-scope changes.
 - [ ] My code introduces **no new `sync` package deadlocks or data races** (verified via `-race`).
 - [ ] I have added/updated unit tests that prove my fix is effective or that my feature works.

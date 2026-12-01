@@ -40,8 +40,10 @@ func init() {
 var routesCmd = &cobra.Command{
 	Use:   "routes",
 	Short: "Show all configured or active routes",
-	Long: `If the DevTether daemon is running, fetches live routes from it.
-Otherwise, reads routes directly from devtether.yaml.
+	Long: `If the DevTether daemon is running, fetches active routes from it.
+Otherwise, reads routes directly from devtether.yaml. Passing --config
+reads that file and skips the daemon for ordinary listings; --check always
+queries the running daemon over IPC and is not bypassed by --config.
 
 Routes can be mutated at runtime without a daemon restart:
 'routes add' creates an ephemeral live route that is discarded on daemon
@@ -58,7 +60,8 @@ conclusive observation may also come from proxied traffic or an explicit
 'routes --check'; not every proxied request produces a conclusive observation.
 
 With --check, asks the daemon to probe every active route's backend once
-and prints TCP connection latency per route. Requires a running daemon.
+and prints TCP connection latency per route. Requires a running daemon even
+when --config is supplied.
 
 Exit codes: 1 = execution or IPC failure. With --check: 0 = all backends
 online; 2 = one or more backends offline or unchecked.`,

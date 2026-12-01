@@ -217,7 +217,8 @@ func secureEnsureLeaf(baseFD int, basePath, leaf string, uid int, create bool) (
 // secureTempBase returns an open FD and path for a validated temporary parent
 // directory. It never trusts os.TempDir()/TMPDIR blindly: each candidate must
 // be absolute, symlink-free in user-controlled components, and classify as a
-// sticky-temp or user-owned directory.
+// sticky-temp or user-owned directory; for uid 0 a trusted-system directory is
+// also acceptable.
 func secureTempBase(uid int) (int, string, error) {
 	candidates := []string{os.TempDir(), "/tmp"}
 	seen := make(map[string]bool, len(candidates))

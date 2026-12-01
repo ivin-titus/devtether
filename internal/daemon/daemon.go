@@ -4,9 +4,13 @@
 // Security model (see ADR-003):
 //   - Instance ownership via flock on devtether.lock (primary authority).
 //   - PID file (devtether.pid) for diagnostics and SIGTERM fallback.
-//   - Socket is placed in $XDG_RUNTIME_DIR/devtether/ (per-user, tmpfs-backed).
-//   - Secure fallback to /tmp/devtether-<uid>/ when XDG_RUNTIME_DIR is unset.
-//   - Directory validated via Lstat + UID ownership check (symlink protection).
+//   - XDG_RUNTIME_DIR is used only when the base itself validates as the
+//     current user's owner-only runtime directory; unsafe/missing leaves are
+//     not bypassed. Invalid XDG bases fall back to a validated temporary
+//     parent selected from os.TempDir()/TMPDIR and /tmp.
+//   - Temporary fallback permits sticky-temp or user-owned directory classes
+//     (plus the uid-0 trusted-system exception) and uses a per-UID leaf;
+//     see securepath.go for traversal details.
 //   - Socket permissions are 0600 (owner-only read/write).
 //   - Socket directory permissions are 0700.
 package daemon

@@ -549,7 +549,7 @@ presentation only; diagnostic mechanisms, security boundaries, exit semantics,
 and runtime metadata architecture are unchanged. Polish evidence is recorded in
 `audit_report.md` §1w.
 
-Final owner verification of `b5c6e36` passed 2026-11-30: running/stopped
+Final owner verification of the `fix(cli): clarify doctor diagnostics output` commit passed 2026-11-30: running/stopped
 diagnostics, privileged/unprivileged configurations, representative DNS route
 messaging, configuration mismatch warnings, runtime listener visibility, and
 diagnostic exit behavior all worked as expected, and owner-reported local

@@ -97,7 +97,7 @@ func (l *Logger) Info(msg string, args ...any) {
 	l.slog.Info(fmt.Sprintf("%s %s", l.component, msg), args...)
 }
 
-// Debug logs a debug message. These are suppressed unless --verbose is enabled.
+// Debug logs a debug message. These are suppressed unless debug logging is enabled.
 func (l *Logger) Debug(msg string, args ...any) {
 	l.slog.Debug(fmt.Sprintf("%s %s", l.component, msg), args...)
 }

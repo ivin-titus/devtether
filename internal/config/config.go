@@ -1,9 +1,10 @@
 // Package config provides the schema, parsing, validation, and defaults
 // for the devtether.yaml configuration file.
 //
-// The config file uses a unified schema where each top-level key activates
-// an independent engine. Absent keys mean that engine is not loaded.
-// See ADR-005 for the design rationale.
+// The current schema implements Engine 1 static routing. Future top-level
+// engine fields are reserved for schema planning; validation rejects
+// configured future-engine settings while omitted fields stay absent. See
+// ADR-001 and ADR-005.
 package config
 
 import (
@@ -26,8 +27,10 @@ import (
 )
 
 // Config is the top-level schema for devtether.yaml.
-// Each top-level key activates an independent engine.
-// Absent keys mean that engine is not loaded.
+// The current beta implements Engine 1. Future engine fields are reserved for
+// schema planning; validation rejects configured future-engine settings
+// (non-empty `orchestrate` entries or present `tunnel`/`access` sections)
+// while omitted fields stay absent.
 type Config struct {
 	Settings    SettingsConfig           `yaml:"settings,omitempty"`
 	Routes      map[string]int           `yaml:"routes,omitempty"`

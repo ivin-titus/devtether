@@ -36,7 +36,7 @@ Paste logs or code snippets here.
 ## 🖥️ Environment
 - **OS**: [e.g. Ubuntu 26.04.1 LTS, macOS 14 Sonoma]
 - **Architecture**: [e.g. amd64, arm64]
-- **Go Version**: [e.g. 1.27.1] (if compiling from source)
+- **Go Version**: [e.g. 1.27.4] (if compiling from source)
 - **DevTether Version**: [Paste output of `devtether version`]
 - **Installation Method**: [e.g. curl script, GitHub release, built from source]
 

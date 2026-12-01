@@ -17,13 +17,13 @@ We mandate a **Single Source of Truth for Edge Normalization**:
 Host and domain normalization MUST live in exactly one centralized function (e.g., `internal/netutil.NormalizeHost`).
 This function MUST handle normalization in the following strict order:
 1. Strip a `[...]` IPv6 literal **only** when both the leading `[` and trailing `]` are present. A blanket character-class trim (`strings.Trim(host, "[]")`) is strictly forbidden, as it silently mangles malformed input.
-2. Strip the port via `net.SplitHostPort`, falling back to the original string **only** on a confirmed "missing port" `*net.AddrError`.
+2. Strip the port via `net.SplitHostPort`, falling back to the original string only when it reports a confirmed `*net.AddrError` for a missing port or too many colons (the bare-IPv6 case); other split failures invalidate the host.
 3. Strip any trailing FQDN dot (`.`).
 4. Convert the string to lowercase.
 
-Every producer (e.g., config parser, `AddRoute`) and every consumer (e.g., DNS resolver, proxy `ServeHTTP`) MUST call this exact function immediately at the system boundary. 
+Every producer (e.g., config parser, `AddRoute`) and every consumer (e.g., DNS resolver, proxy `ServeHTTP`) MUST call this exact function immediately at the system boundary. Normalization is not HTTP authority validation: the proxy validates `Host` authority with `netutil.ValidateAuthority` before normalizing the host key.
 
 ## Consequences
 - **Positive:** Eradicates an entire class of cache-miss and routing-bypass bugs. Guarantees consistency across all engines.
 - **Negative:** Slightly increases function call overhead at the ingress boundary, but this is negligible.
-- **Enforcement:** A table-driven test must cover all edge cases (empty strings, bare IPv6, IPv6 with ports, trailing dots, mixed casing). Any Pull Request introducing redundant normalization logic is considered an engineering standards violation.
+- **Enforcement:** A table-driven test must cover all edge cases (empty strings, bare IPv6, IPv6 with ports, trailing dots, mixed casing, confirmed missing-port and too-many-colons fallbacks, and other `net.SplitHostPort` failures). Any Pull Request introducing redundant normalization logic is considered an engineering standards violation.

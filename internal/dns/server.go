@@ -83,9 +83,10 @@ func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
 	return err
 }
 
-// handleRequest processes incoming DNS queries. Only A record queries
-// for domains registered in the routing table under the .localhost TLD
-// receive a response. All other queries receive NXDOMAIN (per ADR-002).
+// handleRequest processes incoming DNS queries for the managed .localhost
+// namespace. A records for routed domains return 127.0.0.1, unsupported
+// qtypes for existing routes return NODATA, and unknown routes return
+// NXDOMAIN (per ADR-002).
 func (s *Server) handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 	defer func() {
 		if rv := recover(); rv != nil {
