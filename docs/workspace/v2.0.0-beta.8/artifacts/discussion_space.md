@@ -213,3 +213,9 @@ except the opaque `incarnation` field in `GET /routes` required for
 incarnation-aware deletion (D15 boundary).
 `feature/devin` → `develop` PR flow; owner squash-merges. No commit/push/merge
 or tracker completion without owner approval.
+
+## Release preparation authorization (2026-12-01)
+
+Owner authorized the final beta.8 release-preparation batch: CHANGELOG entry dated 2026-12-01, release-facing version synchronization, workspace/provenance reconciliation, focused release-compliance audit, final QA, independent review, and one `chore(release): prepare v2.0.0-beta.8` commit pushed to `feature/devin`.
+
+Operational records distinguish implemented, agent-verified, owner-verified, signed-integrated, release-prepared, and published/artifact-verified states. Publication, tagging, main promotion, PR creation, and owner acceptance gates remain owner-controlled and are not claimed by this record.

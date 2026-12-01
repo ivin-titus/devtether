@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> **Latest release:** v2.0.0-beta.7 · **Active development:** v2.0.0-beta.8 (unreleased)
+> **Latest release:** v2.0.0-beta.8
 >
 > **Current implementation:** Engine 1 — Local Static Routing
 >

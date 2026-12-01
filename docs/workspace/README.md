@@ -16,7 +16,7 @@ When an historical workspace record conflicts with the current source tree, curr
 
 ## 2. Active release pointers
 
-- **Current release:** `v2.0.0-beta.8` — see [tracker](v2.0.0-beta.8/tracker.md)
+- **Current release:** `v2.0.0-beta.8` (2026-12-01) — release-prepared; see [tracker](v2.0.0-beta.8/tracker.md). Publication and artifact verification remain owner-controlled.
 - **Previous release:** `v2.0.0-beta.7` — recorded in [CHANGELOG.md](../../CHANGELOG.md) and its [workspace](v2.0.0-beta.7/tracker.md); older release workspaces may not be retained in this branch.
 - **Next release:** TBD.
 

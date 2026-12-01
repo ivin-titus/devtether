@@ -6,9 +6,7 @@ DevTether is a self-hosted local development networking toolkit written in Go. I
 
 > [!WARNING]
 > **Project Status: Beta**  
-> v2.0.0-beta.7 is the latest released beta and ships **Engine 1: Local Static Routing**. v2.0.0-beta.8 is in active development and unreleased; the remaining engines and sharing features are planned and are not part of either beta.
->
-> The Quick Start below includes v2.0.0-beta.8 candidate commands (`routes add`, `routes --check`). With the published v2.0.0-beta.7 binary, use only the released command surface; build the candidate from source as described below.
+> v2.0.0-beta.8 ships **Engine 1: Local Static Routing**, including runtime route management, observational backend health and improved local diagnostics. The remaining engines and sharing capabilities are planned.
 
 ## ⚡ Quick Start
 
@@ -67,8 +65,6 @@ git clone https://github.com/ivin-titus/devtether.git
 cd devtether
 make build && make install
 ```
-
-To build the unreleased v2.0.0-beta.8 candidate, check out the beta.8 development branch before `make build`; release binaries are not published yet.
 
 ## 🪄 Setup: `devtether init`
 

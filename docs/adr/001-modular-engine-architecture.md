@@ -48,7 +48,7 @@ The current target is:
 - shared management semantics with the CLI;
 - strict browser-origin validation.
 
-The GUI is **not implemented in beta.7**.
+The GUI is **not implemented in beta.8**.
 
 ## Consequences
 

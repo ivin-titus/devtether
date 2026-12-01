@@ -2,21 +2,19 @@
 
 Append-only verification record per `devtether-audit` conventions.
 
-> **Current-state summary (2026-11-30):** beta.8 remains open. Integrated into
-> `develop`: on-demand route health (`6fac500`), live route management
-> (`f897117`), filesystem/log hardening (`be6d5b6`), probe-on-add/CLI-UX
-> (`a063319`), runtime listener/daemon-aware diagnostics (`225b2d9`), workspace
-> reconciliation (`8afbf75`), and dependency maintenance (`c5f8a24`).
-> Objective 6 DNS loopback enforcement and invalid proxy-target prevention is
-> integrated into `develop` at `8cd3a63` with owner acceptance QA 27 PASS /
-> 0 FAIL / 0 SKIP and valid owner signature/CI evidence (§1ac). Proxy forwarded
-> headers/logging correctness is approved but not implemented. Outstanding
-> verification limitations: owner
-> local macOS runtime evidence is not recorded; CI macOS evidence exists for
-> `be6d5b6`; final abnormal-case QA, the CHANGELOG beta.8 entry, and release
-> closeout remain pending. This summary supersedes earlier section-level
-> "current" or "outstanding" wording where the two conflict; historical
-> section text is preserved as evidence.
+> **Current-state summary (2026-12-01):** beta.8 is release-prepared on
+> `feature/devin`; all seven primary objectives are integrated into `develop`
+> (`2b6a75f`, `6fac500`, `f897117`, `be6d5b6`, `a063319`, `225b2d9`, `8afbf75`,
+> `c5f8a24`, `8cd3a63`, `f05b76e`, `7274f70`, `0e15e5d`). The beta.8 CHANGELOG
+> entry and release-facing docs are prepared in the release-preparation
+> change; agent-side QA is recorded in the 2026-12-01 release-preparation
+> audit (`make test` 8 passed / 0 skipped; functional QA 24 PASS / 0 FAIL).
+> Confirmed owner-disposition blocker: the mandated table-driven CLI stderr
+> regression test is absent. Owner verification/signing/integration,
+> tag/release publication, and artifact/installer verification remain
+> pending. This summary supersedes earlier section-level "current" or
+> "outstanding" wording where the two conflict; historical section text is
+> preserved as evidence.
 
 ## Navigation index
 
@@ -2240,3 +2238,39 @@ Release pipeline: CI (`ci.yml`) runs lint/security/test on Ubuntu and macOS; rel
 Verification for this amendment: `git diff --check` clean; `PATH=$HOME/.local/bin:$HOME/go/bin:$PATH make test` = 8 passed / 0 skipped (golangci-lint v2.15.0 0 issues, govulncheck v1.7.0 no affecting vulnerabilities, `go vet`, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, linux build). Changes are documentation/templates/workspace records only; no functional logic, dependencies, CI, CHANGELOG, or release metadata changed. Focused independent post-edit review of the 97-line governance delta returned APPROVE with no blocking findings.
 
 Remaining release gates for the next session: owner verification and signed integration; CHANGELOG beta.8 entry; owner-synchronized release-version wording; final pre-release abnormal-case QA; disposition/implementation of the mandated CLI stderr regression test; artifact verification (download/checksum/SBOM/signature) and installation discovery; full tracker reconciliation remains reserved for release closeout.
+
+## Release-preparation QA and compliance audit (2026-12-01)
+
+Scope: final beta.8 release preparation on `feature/devin` — CHANGELOG entry dated 2026-12-01, release-facing documentation synchronization, workspace/provenance reconciliation, focused release-compliance audit, final QA, and independent release-readiness review. This preparation diff changes documentation, workspace records, and `CHANGELOG.md` only; it does not change production code, dependencies, CI, release workflow, GoReleaser config, installer behavior, or release metadata.
+
+Baseline re-verified before edits: `HEAD` = `origin/develop` = `origin/feature/devin` = `0e15e5d296c48f4de8b1dfc65d91b497e2ee4cb8`; `origin/main` = `ff7d6be5239297ef957f4bd7722b4187f33319e9` and is an ancestor of `develop`; no `v2.0.0-beta.8` tag existed at audit time. Published `v2.0.0-beta.7` = `b7b3bf993628393dc49a694192d783741d0a97f9`; checked Go/module paths showed no beta.7-tag-to-main runtime difference.
+
+Release-facing documentation: `CHANGELOG.md` gained `## [v2.0.0-beta.8] — 2026-12-01` covering the seven beta.8 objectives plus proportional supporting improvements, compatibility notes, and upgrade caveats. README, `docs/architecture.md`, and ADR-001 were synchronized to beta.8 as the current release; candidate/unreleased install guidance was removed. Historical workspace, `.ideas`, and portfolio-audit records were preserved.
+
+Automated QA executed on this tree: `git diff --check` clean; `gofmt -l .` clean; `go mod verify` = all modules verified; `go vet ./...` clean; `PATH=/tmp/devtether-qa-bin:$PATH make test` = **8 passed / 0 skipped** with CI-pinned `golangci-lint` v2.15.0 (0 issues) and `govulncheck` v1.7.0 (0 affecting vulnerabilities; 7 required-module vulnerabilities reported as not called by this code). `make test` included `go mod tidy` drift check, `go test -race -count=1 ./...`, darwin/arm64 cross-compile, and linux build. Tool binaries were installed to `/tmp/devtether-qa-bin` for this run; CI remains authoritative, including macOS runtime.
+
+Functional QA executed against a locally built beta.8 binary in isolated `XDG_RUNTIME_DIR`/`TMPDIR`/log directories with loopback backends: **24 PASS / 0 FAIL**. Covered daemon detached start/status, bound proxy/DNS listener and config-path reporting, static route listing and health, `routes --check` bounded exit contract, live route add/list/duplicate/invalid rejection, proxy forwarded-authority preservation and `X-Forwarded-Port` removal, non-TTY removal refusal, `-y` static removal, runtime-only mutation, live proxy self-target rejection, restart persistence (static route returns, live route stays gone), running/stopped `doctor` diagnostics, unsupported DNS bind rejection, static proxy self-target rejection, and unsafe log-path rejection. Streaming/WebSocket/proxy edge behavior remains covered by the race-enabled `internal/proxy`/`internal/daemon` suites; this preparation changed no production code. The QA script was transient (`/tmp/devtether_beta8_qa.sh`) and is attached to the handover rather than committed.
+
+Release-compliance findings:
+
+- **Confirmed mandatory-standard deviation — owner disposition required:** `docs/engineering-standards.md` requires a table-driven test that runs each command in a known-failing scenario and asserts stderr is non-empty plus the expected substring. Repo-wide search found `SilenceErrors`/`SilenceUsage` only in `internal/cli/root.go`, explicit stderr printing in `cmd/devtether/main.go`, and only help/version `Execute()` uses in `internal/cli/cli_test.go`; no mandated table-driven stderr regression test exists. The smallest suitable correction is test-only, but this release-preparation scope does not silently waive or implement it; owner disposition is required.
+- The carried beta.7 `internal/daemon` test exemption is obsolete: current `docs/engineering-standards.md` contains no such exemption.
+- Deferred findings remain deferred, not fixed: daemon IPC socket-loss recovery, installer fail-closed checksum behavior, additional CLI/lifecycle/platform coverage, deferred IPC API migration, GUI/traffic inspection, and future engines/Docker distribution.
+- Release pipeline: `release.yml` triggers on `v*` tags, runs the CI QA workflow before the release job, and invokes GoReleaser `release --clean`; `.goreleaser.yaml` uses `CGO_ENABLED=0`, linux/darwin amd64/arm64, tar.gz archives matching `scripts/install.sh`, `checksums.txt`, SPDX SBOM via Syft, and Cosign checksum signing. `scripts/install.sh` uses GitHub `/releases/latest` and verifies SHA-256 only when `sha256sum`/`shasum` exists; it does not verify Cosign signatures. GitHub API evidence shows `v2.0.0-beta.7` is published as a non-prerelease and is the current `/releases/latest`, so the unchanged pipeline gives beta.8 the same release-selection behavior; actual tag, release, artifact, checksum, SBOM, signature, and installer verification remain owner-controlled publication gates.
+- Attribution: this session's metadata reports selected Devin mode `swe-2-flash-max` (picker selection, not runtime confirmation). Prior beta.8 sessions likewise record selected mode without independent runtime-model confirmation where noted. All 12 integrated beta.8 commits were reported by the owner-side/remote inspection as validly GitHub-signature-verified; local `%G?` output is not treated as signature proof. The human owner remains responsible for correctness, security, licensing, architectural compliance, testing, and final acceptance.
+
+Independent release-readiness review is the next gate; its verdict and any confirmed corrections are appended below before the single release-preparation commit.
+
+### Independent release-readiness review (2026-12-01)
+
+Independent reviewer session `1895b74ea65e47f3b5c9be438f2b3500` reviewed the final release-preparation diff and corrected functional QA script in a temporary worktree. Verdict: **BLOCKED for `v2.0.0-beta.8` tag/release/publication** because the mandated table-driven CLI stderr regression test remains absent. The reviewer confirmed the preparation diff is truthful, found no fabricated owner approval, publication, CI, or artifact-verification claims, reproduced the functional QA at 24 PASS / 0 FAIL, and verified the release pipeline/installer compatibility notes. One non-blocking workspace wording issue (`implementation_plan.md` still said live-route abnormal-case QA pending) was corrected in this record set. Publication remains blocked until the owner implements the test or formally waives/amends the standard through the proper governance path; owner verification, signed integration, promotion, tag creation, and artifact/installer verification remain pending.
+
+## CLI stderr blocker resolution verification (2026-12-01)
+
+Owner-authorized test-only correction: added `cmd/devtether/main_test.go`. TestMain builds the real `./cmd/devtether` binary once; table-driven subprocess cases run the actual executable entry point with isolated `XDG_RUNTIME_DIR`/`TMPDIR`/log directories and bounded deadlines, capturing stdout/stderr separately. Covered known-failing paths: `up` missing config; `status`, `routes`, `routes add`, `routes remove`, and `routes --check` daemon-absent; `routes` invalid config; `routes add` invalid port; `logs` missing log file; `init` existing config; `doctor` occupied DNS bind; `down` IPC refusal with no PID fallback; plus `TestRoutesCheckOfflineExitCode` for the `routes --check` exit-2 contract against an isolated daemon. No host daemon, DNS, sudo, or installed binary is touched; no production code or dependencies changed.
+
+Verification: focused `go test ./cmd/devtether` PASS; sensitivity proven in a disposable worktree by removing `cmd/devtether/main.go`'s centralized stderr print — `TestCLIErrorVisibility` failed for every case with empty stderr; `gofmt`/`git diff --check` clean; `PATH=/tmp/devtether-qa-bin:$PATH make test` = **8 passed / 0 skipped** (golangci-lint v2.15.0 0 issues; govulncheck v1.7.0 no affecting vulnerabilities); functional QA rerun = **24 PASS / 0 FAIL**.
+
+Installer/latest-release compatibility: `.goreleaser.yaml` has no `release.prerelease`/`make_latest` overrides and `.github/workflows/release.yml` runs GoReleaser v2 `release --clean`. GoReleaser v2 defaults `release.prerelease` to false; `auto` is opt-in and would mark semver-prerelease tags as GitHub prereleases, but it is not set. Published `v2.0.0-beta.7` under the same pipeline is `prerelease:false` and `/releases/latest` (verified via `gh api`), so unchanged beta.8 publication is expected to become `/releases/latest` and `scripts/install.sh` will install beta.8; owner must verify tag/release/artifact/checksum/SBOM/Cosign/installer behavior before relying on it.
+
+Independent focused review `ea0ea58162124aa897ab5aa09f95708c` initially returned BLOCKED on a false GoReleaser prerelease claim; after the paragraph above was corrected and the TestMain temp-dir cleanup was fixed, re-review returned **APPROVE**. Non-blocking nits were the diary model qualifier (corrected) and CI/macOS runtime authority, which remains with CI/owner. Owner verification, signed integration, promotion/tag/release, and artifact/installer verification remain owner-controlled.

@@ -7,24 +7,23 @@ Release-oriented index for the approved beta.8 scope. The detailed batch designs
 | Objective | Category | State | Evidence / next gate |
 |---|---|---|---|
 | On-demand and passive route health diagnostics | Feature | Integrated | `6fac500` on `develop`; audit §1r |
-| Live runtime route management | Feature | Integrated; abnormal-case QA pending | `f897117` on `develop`; detailed design below |
+| Live runtime route management | Feature | Integrated | `f897117` on `develop`; release-preparation QA 24 PASS / 0 FAIL; detailed design below |
 | Health initialization, CLI UX and regression-test strengthening | Chore/improvement | Integrated | `a063319` on `develop`; audit §1s |
 | Runtime listener visibility and daemon-aware diagnostics | Chore/improvement | Integrated | `225b2d9` on `develop`; audit §1t–§1x |
 | Daemon filesystem and detached log hardening | Security | Integrated | `be6d5b6` on `develop`; audit §1l–§1r |
 | DNS loopback enforcement (listener binding validation) and invalid proxy-target prevention | Bug Fix/security | Integrated | `8cd3a63` on `develop`; audit §1ac |
-| Reverse proxy forwarded headers and logging correctness | Bug Fix | Implemented; verification passed; owner review pending | audit §1ad; `make test` 8/8; owner verification still required |
+| Reverse proxy forwarded headers and logging correctness | Bug Fix | Integrated | `f05b76e` on `develop`; supporting UX `7274f70` and docs `0e15e5d`; audit §1ad–§1ae |
 
 ## Boundaries and gates
 
 - `feature/devin` → `develop` PR flow; owner squash-merges. Owner-signed integration plus owner local-run verification is the acceptance gate.
-- Objective 6 is integrated into `develop` at `8cd3a63`; objective 7 is implemented on `feature/devin` with local verification passed and remains pending owner review/verification and signed integration.
-- Deferred ideas stay in `tracker.md` Scope Discoveries; the CHANGELOG beta.8 entry and release closeout remain pending.
+- Objective 7 is integrated into `develop` at `f05b76e`; supporting UX refinement `7274f70` and documentation/source-comment reconciliation `0e15e5d` are also integrated. Release-facing docs describe beta.8 as the 2026-12-01 release; publication/artifact verification remain owner-controlled.
+- Deferred ideas stay in `tracker.md` Scope Discoveries; the CHANGELOG beta.8 entry is prepared in the release-preparation change, while release closeout/publication remains owner-controlled.
 
 ## Remaining approved work
 
-1. Final abnormal-case QA for live route management.
-2. Owner review/verification and integration for proxy forwarded headers / logging correctness.
-3. Final pre-release QA, CHANGELOG beta.8 entry, and release closeout.
+1. Owner disposition of the confirmed CLI stderr regression-test gap and any release-preparation QA evidence follow-up.
+2. Owner verification, signed integration, promotion, tag creation, publication, and artifact/installer verification.
 
 ---
 

@@ -2,6 +2,13 @@
 
 Append-only working record. New entries are prepended newest-first. Earlier entries include both prepended and appended historical records, so the leading date is authoritative; do not reorder history for presentation.
 
+## 2026-12-01 — CLI stderr blocker resolution (Devin: selected mode SWE-2 Flash Max; runtime model not independently confirmed)
+
+- Implemented `cmd/devtether/main_test.go`: TestMain builds the real binary once; table-driven subprocess cases cover up/status/routes/routes add/routes remove/logs/init/doctor/down known-failing paths with isolated XDG_RUNTIME_DIR/TMPDIR/log dirs, separate stdout/stderr, bounded deadlines, and no host daemon/DNS/sudo/installed-binary contact. `TestRoutesCheckOfflineExitCode` starts an isolated daemon and verifies the `routes --check` exit-2 contract.
+- Sensitivity proven in a disposable worktree: removing main.go's centralized stderr print makes `TestCLIErrorVisibility` fail for every case with empty stderr. Focused `go test ./cmd/devtether` passes.
+- Corrected the beta.8 CHANGELOG: static backends check configured+actual proxy ports, live backends check the actual listener only; consolidated overlap; added 404 guidance/regression/tooling notes; detached-log wording is limited to final components.
+- Exact historical SHAs recorded for known integrated references: `be6d5b6`, `a063319`, `7274f70`, `f05b76e`, `0e15e5d`; unrecoverable historical feature/devin SHAs remain subject-only. Verification: focused tests, sensitivity, `make test` 8/0, functional QA 24/0; independent review `ea0ea58162124aa897ab5aa09f95708c` returned APPROVE after the GoReleaser latest-release record was corrected.
+
 ## 2026-12-01 — Commit-reference normalization (Devin: selected mode SWE-2 Flash Max; runtime model not independently confirmed)
 
 - Replaced verified unsigned commit-hash citations with commit messages and kept signed commit hashes after a repo-wide Markdown hash scan. Non-Markdown hits were binary/test fixtures, not commit references.
@@ -937,3 +944,40 @@ Brief pre-mortem before Slice 1 edits, verified against `develop` baseline:
   `develop`, per the acceptance convention). These workspace record
   updates are left uncommitted per owner instruction ("Do not commit,
   push, or merge yet").
+
+## 2026-12-01 — Final beta.8 release preparation (Devin)
+
+- Owner supplied the full release-preparation brief, approved the revised
+  plan with safeguards, and authorized one `chore(release): prepare
+  v2.0.0-beta.8` commit pushed to `feature/devin` after verification.
+  Boundaries remain: no main/develop changes, no PR, no tag, no release,
+  no publication, no force-push, and no claims of owner/publication gates.
+- Baseline re-verified before edits: `HEAD` = `origin/develop` =
+  `origin/feature/devin` = `0e15e5d`; `origin/main` = `ff7d6be`; no
+  `v2.0.0-beta.8` tag existed. The published beta.7 tag differs from `main`
+  only in docs/templates/script mode/comments, not Go source or modules.
+- Prepared `CHANGELOG.md` entry `## [v2.0.0-beta.8] — 2026-12-01` and
+  synchronized README, architecture, ADR-001, workspace README, beta.8
+  tracker, implementation plan, discussion space, and audit report.
+  Historical records were preserved; pending owner gates are explicit.
+- Verification: `git diff --check`, `gofmt -l .`, `go mod verify`, and
+  `go vet ./...` clean; `PATH=/tmp/devtether-qa-bin:$PATH make test` =
+  8 passed / 0 skipped with golangci-lint v2.15.0 and govulncheck v1.7.0.
+  Functional QA against a locally built binary passed 24/0 in isolated
+  runtime/config/log dirs (routes/health/status/doctor/proxy forwarding/
+  invalid DNS and log paths/restart persistence). Details are in
+  audit_report "Release-preparation QA and compliance audit (2026-12-01)".
+- Confirmed release-readiness blocker for owner disposition: the mandated
+  table-driven CLI stderr regression test is absent. It was not waived or
+  implemented in this documentation/workspace preparation. Installer and
+  release-pipeline review found beta.7 is a non-prerelease `/releases/latest`;
+  beta.8 publication/artifact verification remains owner-controlled.
+- Session metadata reports selected Devin mode `swe-2-flash-max` (picker
+  selection, not runtime confirmation). Independent release-readiness review
+  `1895b74ea65e47f3b5c9be438f2b3500` returned BLOCKED for tag/release/publication
+  because the mandated CLI stderr regression test remains absent; it confirmed
+  this preparation diff is truthful, reproduced functional QA 24 PASS / 0 FAIL,
+  and found no fabricated owner/publication/CI/artifact claims. One non-blocking
+  workspace wording issue was corrected. This record is part of the single
+  release-preparation commit; tag/release/publication remains owner-controlled
+  and blocked pending CLI stderr test disposition or formal waiver.

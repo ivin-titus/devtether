@@ -4,6 +4,36 @@ All notable changes to DevTether are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 Format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [v2.0.0-beta.8] — 2026-12-01
+
+### Added
+- **Live runtime routes:** `devtether routes add <domain> <port>` creates an ephemeral route on the running daemon, and `devtether routes remove <domain>` removes a static or live route without editing `devtether.yaml` or restarting. Live routes are discarded on daemon stop; removed static routes return on restart; removed live routes stay gone until re-added. Removal asks for confirmation unless `-y`/`--yes` is used, and deletion is incarnation-bound so a stale request cannot remove a replacement route.
+- **Observational route health and diagnostics:** route listings show health from bounded startup checks, live-route add probes, passive proxy observations, and on-demand `devtether routes --check` (TCP reachability/latency; `UNKNOWN` is inconclusive, not offline; health never affects routing/DNS). `devtether status` reports the loaded config path, actual bound proxy/DNS listeners, and proxy fallback reason; `devtether doctor` distinguishes running, stopped, and unreachable daemon states and checks embedded DNS and system resolver resolution separately.
+
+### Changed
+- **Health model:** removed recurring background backend polling in favor of bounded startup verification, add-time probes, passive observations, and explicit checks. Probes measure TCP reachability, not HTTP application readiness, and the shared diagnostic budget may leave some routes inconclusive.
+- **DNS and route-target validation:** `dns.bind` is enforced as literal IPv4 loopback `127.0.0.1:<port>` with numeric port 1–65535. Static backends cannot target the proxy listener's configured or actual bound port; live backends cannot target the actual running listener only, so port 8080 is not globally reserved.
+- **Proxy request handling:** the proxy validates HTTP authority before routing, preserves the original validated authority in `X-Forwarded-Host`, removes `X-Forwarded-Port`, ignores client-supplied managed forwarding headers, distinguishes backend `5xx` responses from proxy-generated failures, throttles proxy warnings, sanitizes untrusted request metadata, preserves streaming/WebSocket/cancellation behavior, and points unknown-route 404s at the correct static/live route guidance.
+- **CLI, docs, and maintenance:** clearer route/health output, doctor/status guidance, confirmation handling, repository documentation/source-comment reconciliation, expanded proxy/CLI regression coverage including CLI stderr visibility, Go toolchain 1.27.4; `x/sync` v0.25.0, `x/term` v0.48.0, `x/sys` v0.50.0; CI golangci-lint v2.15.0 and govulncheck v1.7.0; Dependabot targets `develop`.
+
+### Fixed
+- Live-route additions now receive a bounded initial health probe without gating registration; inconclusive probes do not erase existing observations.
+- Proxy forwarded-authority preservation, forwarding-header trust, failure classification/logging, response-state tracking, and unknown-route guidance corrected.
+- Runtime listener visibility and daemon-aware doctor diagnostics now reflect actual binds and daemon reachability.
+
+### Security
+- Per-UID runtime-directory isolation, descriptor-relative path traversal, ownership/permission checks, and fail-closed unsafe runtime paths.
+- DNS bind restricted to literal IPv4 loopback; static proxy self-target prevention for configured and actual listener ports, and live self-target prevention for the actual listener.
+- Detached log safe-open/reopen validates the final log directory/file components; forwarding-header/control-character hardening.
+
+### Upgrade notes
+- Runtime route changes do not modify `devtether.yaml`; edit YAML and restart for permanent static routes.
+- Health indicates TCP reachability only; use application-level checks for readiness.
+- Previously accepted unsupported `dns.bind` forms may now be rejected.
+- Static routes cannot target the proxy listener's configured or actual port; live routes cannot target the actual running proxy listener. Port 8080 remains usable when the proxy is not actually listening there.
+- Unsafe runtime/log final components can now fail closed; run with the same execution mode that owns the runtime/log directories.
+- Forwarded-header behavior changed: `X-Forwarded-Host` preserves the original validated authority and `X-Forwarded-Port` is removed.
+
 ## [v2.0.0-beta.7] — 2026-09-20
 
 ### Added
